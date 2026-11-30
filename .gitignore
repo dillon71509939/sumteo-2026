@@ -1,0 +1,12 @@
+# 빌드 결과 · IDE 설정
+.gradle/
+build/
+out/
+.idea/
+*.iml
+logs/
+
+# 비밀번호 · 키 — 깃허브에 올리지 않는다 (.env.example 만 올린다)
+.env
+*.jar
+!gradle/wrapper/gradle-wrapper.jar

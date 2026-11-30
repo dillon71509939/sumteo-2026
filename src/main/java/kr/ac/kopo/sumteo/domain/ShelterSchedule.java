@@ -1,0 +1,75 @@
+package kr.ac.kopo.sumteo.domain;
+
+import jakarta.persistence.*;
+import kr.ac.kopo.sumteo.constant.*;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+
+/** #08 shelter_schedule 한 행 = 쉼터의 요일별 운영시간 한 줄, 또는 특보 시 연장 한 줄 */
+@Entity
+@Table(name = "shelter_schedule")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+@Builder
+public class ShelterSchedule {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "schedule_id")
+    private Long scheduleId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "shelter_id", nullable = false)
+    private Shelter shelter;
+
+    @Column(name = "source_record_id", nullable = false)
+    private Long sourceRecordId;     // 근거 원문 번호
+
+    @Column(name = "llm_execution_id")
+    private Long llmExecutionId;     // LLM② 가 읽었으면 그 호출 번호
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "day_code", nullable = false)
+    private DayCode dayCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "condition_code", nullable = false)
+    private ConditionCode conditionCode;
+
+    @Column(name = "opens_at")
+    private LocalTime opensAt;
+
+    @Column(name = "closes_at")
+    private LocalTime closesAt;
+
+    @Column(name = "extended_closes_at")
+    private LocalTime extendedClosesAt;   // 특보 시 연장 마감
+
+    @Column(name = "is_current", nullable = false)
+    private Boolean current;         // 지금 쓰는 시간표인가. 새 원문을 받으면 옛 줄은 false 로 바꾼다 (규칙 10)
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "validation_status", nullable = false)
+    private ValidationStatus validationStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Origin origin;
+
+    @Column(name = "evidence_text", length = 300)
+    private String evidenceText;     // 근거가 된 원문 글자
+
+    public void retire() {
+        this.current = false;
+    }
+}

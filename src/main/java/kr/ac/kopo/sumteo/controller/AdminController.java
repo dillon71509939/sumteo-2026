@@ -1,0 +1,65 @@
+package kr.ac.kopo.sumteo.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import kr.ac.kopo.sumteo.constant.LlmUseCase;
+import kr.ac.kopo.sumteo.dto.admin.ReviewLlmExecutionRequestDto;
+import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
+import kr.ac.kopo.sumteo.service.AdminService;
+import kr.ac.kopo.sumteo.service.CareLinkService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import kr.ac.kopo.sumteo.util.ResponseUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@Tag(name = "관리자 (Admin)", description = "요약 지표 · LLM 기록 검토 · 연결 승인 (ADMIN) — API 명세서 44~47")
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/admin")
+public class AdminController {
+
+    private final AdminService adminService;
+    private final CareLinkService careLinkService;
+
+    @Operation(summary = "대시보드 (ADMIN)", description = "정상·제외 건수 · 발송 성공률 · 열람률 · 2차 알림 건수 (기획안 F13)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { sources, shelters, risk, cases, deliveries, llm, inactiveLinks, recentCases }"),
+            @ApiResponse(responseCode = "403", description = "PERMISSION_DENIED")
+    })
+    @GetMapping("/dashboard")
+    public ResponseEntity<?> findDashboard() {
+        return ResponseUtil.SUCCESS(adminService.findDashboard());
+    }
+
+    @Operation(summary = "LLM 실행 기록 (ADMIN)", description = "useCase 로 거르고, failedOnly=true 면 검사에 떨어졌거나 대체를 적용한 것만 (최근 200건)")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: [ { llmExecutionId, useCase, formatCheck, factCheck, failReason, fallbackApplied, … } ]")})
+    @GetMapping("/llm-executions")
+    public ResponseEntity<?> findAllLlmExecution(@RequestParam(required = false) LlmUseCase useCase,
+                                                 @RequestParam(defaultValue = "false") boolean failedOnly) {
+        return ResponseUtil.SUCCESS(adminService.findAllLlmExecution(useCase, failedOnly));
+    }
+
+    @Operation(summary = "LLM 결과 검토 (ADMIN)", description = "누가 검토했는지 남깁니다. approve=false 면 '대체 적용'으로 표시")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { llmExecutionId, approved, reviewedBy }"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_LLM_EXECUTION")
+    })
+    @PutMapping("/llm-executions/{llmExecutionId}/review")
+    public ResponseEntity<?> reviewLlmExecution(@AuthenticationPrincipal JwtPrincipal loginUser, @PathVariable Long llmExecutionId,
+                                                @RequestBody(required = false) ReviewLlmExecutionRequestDto request) {
+        return ResponseUtil.SUCCESS(adminService.reviewLlmExecution(loginUser.getUserId(), llmExecutionId, request));
+    }
+
+    @Operation(summary = "추가 보호자 연결 승인 (ADMIN)", description = "관리자 확인 대기 중인 연결을 활성으로 바꿉니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { careLinkId, status: ACTIVE }"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_CARE_LINK")
+    })
+    @PutMapping("/care-links/{careLinkId}/approve")
+    public ResponseEntity<?> approveCareLink(@PathVariable Long careLinkId) {
+        return ResponseUtil.SUCCESS(careLinkService.approveCareLink(careLinkId));
+    }
+}

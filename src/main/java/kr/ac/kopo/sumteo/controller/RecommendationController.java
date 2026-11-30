@@ -1,0 +1,48 @@
+package kr.ac.kopo.sumteo.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import kr.ac.kopo.sumteo.dto.recommendation.CreateRecommendationRequestDto;
+import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
+import kr.ac.kopo.sumteo.service.RecommendationService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import kr.ac.kopo.sumteo.util.ResponseUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@Tag(name = "쉼터 추천 (Recommendation)", description = "쉼터 선택과 제외 사유 — API 명세서 31~32")
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/recommendations")
+public class RecommendationController {
+
+    private final RecommendationService recommendationService;
+
+    @Operation(summary = "쉼터 추천 미리보기", description = "지금 시각 기준으로 추천을 돌려 봅니다. 좌표를 비우면 등록된 집 위치를 씁니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { runId, resultCode, candidates: [ … ] }"),
+            @ApiResponse(responseCode = "400", description = "NO_REGISTERED_LOCATION · NO_SHELTER_FOR_RISK_TYPE · INVALID_COORDINATE"),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN_ACCESS"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_ELDER")
+    })
+    @PostMapping
+    public ResponseEntity<?> addRecommendation(@AuthenticationPrincipal JwtPrincipal loginUser,
+                                               @Valid @RequestBody CreateRecommendationRequestDto request) {
+        return ResponseUtil.SUCCESS(recommendationService.save(loginUser, request));
+    }
+
+    @Operation(summary = "추천 결과 조회", description = "추천 1회의 후보 전부 — 추천된 곳과, 빠진 곳의 이유")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: 추천 기록 + candidates"),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN_ACCESS"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_RECOMMENDATION")
+    })
+    @GetMapping("/{runId}")
+    public ResponseEntity<?> findOne(@AuthenticationPrincipal JwtPrincipal loginUser, @PathVariable Long runId) {
+        return ResponseUtil.SUCCESS(recommendationService.findOne(loginUser, runId));
+    }
+}

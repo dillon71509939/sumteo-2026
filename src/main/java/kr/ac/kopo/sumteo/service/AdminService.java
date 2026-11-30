@@ -1,0 +1,142 @@
+package kr.ac.kopo.sumteo.service;
+
+import kr.ac.kopo.sumteo.client.LlmClient;
+import kr.ac.kopo.sumteo.client.PublicDataClient;
+import kr.ac.kopo.sumteo.constant.CaseStatus;
+import kr.ac.kopo.sumteo.constant.DeliveryStatus;
+import kr.ac.kopo.sumteo.constant.EligibilityCode;
+import kr.ac.kopo.sumteo.constant.HoursStatus;
+import kr.ac.kopo.sumteo.constant.LinkStatus;
+import kr.ac.kopo.sumteo.constant.LlmUseCase;
+import kr.ac.kopo.sumteo.constant.NotificationType;
+import kr.ac.kopo.sumteo.constant.RiskStatus;
+import kr.ac.kopo.sumteo.constant.ShelterType;
+import kr.ac.kopo.sumteo.domain.AppUser;
+import kr.ac.kopo.sumteo.domain.LlmExecution;
+import kr.ac.kopo.sumteo.dto.admin.CaseStatResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.DeliveryStatResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.FindAllLlmExecutionResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.FindDashboardResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.FindHealthResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.InactiveLinkResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.ReviewLlmExecutionRequestDto;
+import kr.ac.kopo.sumteo.dto.admin.ReviewLlmExecutionResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.RiskStatResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.ShelterStatResponseDto;
+import kr.ac.kopo.sumteo.dto.guidance.FindAllGuidanceCaseResponseDto;
+import kr.ac.kopo.sumteo.error.ErrorCode;
+import kr.ac.kopo.sumteo.error.exception.LlmException;
+import kr.ac.kopo.sumteo.repository.AppUserRepository;
+import kr.ac.kopo.sumteo.repository.CareLinkRepository;
+import kr.ac.kopo.sumteo.repository.GuidanceCaseRepository;
+import kr.ac.kopo.sumteo.repository.LlmExecutionRepository;
+import kr.ac.kopo.sumteo.repository.NotificationDeliveryRepository;
+import kr.ac.kopo.sumteo.repository.RiskEventRepository;
+import kr.ac.kopo.sumteo.repository.ShelterRepository;
+import kr.ac.kopo.sumteo.repository.SourceRecordRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+
+/** 관리자 콘솔: 요약 지표(F13) · LLM 기록 검토(#16) (API 명세서 44~46번) */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class AdminService {
+
+    private final SourceRecordRepository sourceRecordRepository;
+    private final ShelterRepository shelterRepository;
+    private final RiskEventRepository riskEventRepository;
+    private final GuidanceCaseRepository guidanceCaseRepository;
+    private final NotificationDeliveryRepository notificationDeliveryRepository;
+    private final LlmExecutionRepository llmExecutionRepository;
+    private final CareLinkRepository careLinkRepository;
+    private final AppUserRepository appUserRepository;
+    private final LlmClient llmClient;
+    private final PublicDataClient publicDataClient;
+
+    @Value("${sumteo.demo.mode}")
+    private boolean demoMode;
+
+    /** 44. 대시보드: 정상·제외 건수, 발송 성공률, 열람률, 2차 알림 건수 (기획안 F13) */
+    public FindDashboardResponseDto findDashboard() {
+        ShelterStatResponseDto shelters = new ShelterStatResponseDto(
+                shelterRepository.countByActiveTrue(),
+                shelterRepository.countByActiveTrueAndShelterType(ShelterType.HEAT),
+                shelterRepository.countByActiveTrueAndShelterType(ShelterType.COLD),
+                shelterRepository.countByActiveTrueAndEligibilityCode(EligibilityCode.OPEN),
+                shelterRepository.countByActiveTrueAndEligibilityCode(EligibilityCode.MEMBER_ONLY),
+                shelterRepository.countByActiveTrueAndHoursStatusNot(HoursStatus.UNKNOWN));
+
+        RiskStatResponseDto risk = new RiskStatResponseDto(
+                riskEventRepository.countByStatus(RiskStatus.ACTIVE), riskEventRepository.count());
+
+        long sentAny = guidanceCaseRepository.countBySentAtIsNotNull();
+        long openedAny = guidanceCaseRepository.countByOpenedAtIsNotNull();
+        CaseStatResponseDto cases = new CaseStatResponseDto(
+                guidanceCaseRepository.count(),
+                guidanceCaseRepository.countByCaseStatus(CaseStatus.SENT),
+                guidanceCaseRepository.countByCaseStatus(CaseStatus.OPENED),
+                guidanceCaseRepository.countByCaseStatus(CaseStatus.ESCALATED),
+                guidanceCaseRepository.countByCaseStatus(CaseStatus.CLOSED),
+                openedAny, sentAny, percent(openedAny, sentAny));
+
+        long sent = notificationDeliveryRepository.countByStatus(DeliveryStatus.SENT);
+        long failed = notificationDeliveryRepository.countByStatus(DeliveryStatus.FAILED);
+        long unknown = notificationDeliveryRepository.countByStatus(DeliveryStatus.UNKNOWN);
+        DeliveryStatResponseDto deliveries = new DeliveryStatResponseDto(
+                notificationDeliveryRepository.count(), sent, failed, unknown,
+                notificationDeliveryRepository.countByStatus(DeliveryStatus.CANCELLED),
+                notificationDeliveryRepository.countByStatus(DeliveryStatus.PENDING) + notificationDeliveryRepository.countByStatus(DeliveryStatus.SENDING),
+                notificationDeliveryRepository.countByNotificationType(NotificationType.ESCALATION),
+                percent(sent, sent + failed + unknown));
+
+        List<InactiveLinkResponseDto> inactiveLinks = careLinkRepository.findTop30ByStatusOrderByCareLinkIdDesc(LinkStatus.RELEASED).stream()
+                .map(link -> new InactiveLinkResponseDto(link, notificationDeliveryRepository.existsByCareLink_CareLinkId(link.getCareLinkId())))
+                .toList();
+        List<FindAllGuidanceCaseResponseDto> recentCases = guidanceCaseRepository.findAllGuidanceCase(null, PageRequest.of(0, 20)).stream()
+                .map(FindAllGuidanceCaseResponseDto::new)
+                .toList();
+
+        return new FindDashboardResponseDto(sourceRecordRepository.countByValidationStatus(), sourceRecordRepository.countByRejectReason(), shelters, risk, cases, deliveries,
+                llmExecutionRepository.findStatByUseCase(), inactiveLinks, recentCases);
+    }
+
+    /** part / whole 을 소수 한 자리 퍼센트로. whole 이 0 이면 null (나눌 수 없음) */
+    private static Double percent(long part, long whole) {
+        return whole == 0 ? null : Math.round(1000.0 * part / whole) / 10.0;
+    }
+
+    /** 45. LLM 실행 기록 (최근 200건) */
+    public List<FindAllLlmExecutionResponseDto> findAllLlmExecution(LlmUseCase useCase, boolean failedOnly) {
+        return llmExecutionRepository.findAllLlmExecution(useCase, failedOnly, PageRequest.of(0, 200)).stream()
+                .map(execution -> new FindAllLlmExecutionResponseDto(execution, reviewerName(execution.getReviewedBy())))
+                .toList();
+    }
+
+    private String reviewerName(Long reviewerId) {
+        return reviewerId == null ? null : appUserRepository.findById(reviewerId).map(AppUser::getDisplayName).orElse(null);
+    }
+
+    /** 46. LLM 결과 검토: 누가 봤는지 남긴다. 거부하면 "대체 적용"으로 표시 */
+    @Transactional
+    public ReviewLlmExecutionResponseDto reviewLlmExecution(Long reviewerId, Long llmExecutionId, ReviewLlmExecutionRequestDto request) {
+        LlmExecution execution = llmExecutionRepository.findById(llmExecutionId)
+                .orElseThrow(() -> new LlmException(ErrorCode.NOT_FOUND_LLM_EXECUTION));
+        boolean approve = request == null || request.approve() == null || request.approve();
+        execution.review(reviewerId, approve);
+        return new ReviewLlmExecutionResponseDto(llmExecutionId, approve, reviewerId);
+    }
+
+    /** 서버 상태 (화면 위쪽의 "시연 모드 · LLM · 공공 API" 표시) */
+    public FindHealthResponseDto findHealth() {
+        return new FindHealthResponseDto(true, demoMode, llmClient.enabled(), publicDataClient.enabled(),
+                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+    }
+}

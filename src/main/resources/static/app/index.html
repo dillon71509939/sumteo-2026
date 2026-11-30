@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>숨터 · 보호자</title>
+<link rel="stylesheet" href="/common.css">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+</head>
+<body>
+<header class="topbar"><div class="inner">
+  <a class="brand" href="#/">숨터</a>
+  <span class="grow muted small" id="who"></span>
+  <nav class="tabs hidden" id="nav">
+    <button data-go="#/">부모님</button>
+    <button data-go="#/cases">안내 내역</button>
+    <button data-go="#/settings">설정</button>
+  </nav>
+</div></header>
+<main class="wrap stack" id="view"></main>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/common.js"></script>
+<script>
+/* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
+ *   #/              내 부모님 목록          #/add          부모님 등록
+ *   #/elder/3       부모님 상세·수정·추천    #/link         이미 등록된 부모님에 연결 요청
+ *   #/cases         안내 내역               #/case/7       안내 1건 상세 (추천·발송 결과)
+ *   #/settings      설정·로그아웃
+ */
+const view = document.getElementById('view');
+const nav = document.getElementById('nav');
+window.onSessionExpired = () => go('#/login');
+nav.querySelectorAll('button').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+window.addEventListener('hashchange', route);
+
+/** 화면 전환은 한 번에 하나씩 차례로 (앞 화면을 그리는 중에 또 불려도 겹쳐 그려지지 않게). */
+let routing = Promise.resolve();
+function route() { routing = routing.then(render); return routing; }
+/** 같은 주소여도 다시 그리게 하는 이동 */
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+async function render() {
+  const [, page, id] = (location.hash || '#/').split('/');
+  const loggedIn = !!TOKENS.access;
+  const tab = page === 'cases' || page === 'case' ? '#/cases' : page === 'settings' ? '#/settings' : '#/';
+  nav.classList.toggle('hidden', !loggedIn);
+  nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
+  document.getElementById('who').textContent = loggedIn ? TOKENS.name + ' 님' : '';
+  stopWatch(); stopWatch = () => {};
+  clear(view);
+  if (!loggedIn) return showLogin();
+  try {
+    if (page === 'add') await showAddElder();
+    else if (page === 'link') showLinkRequest();
+    else if (page === 'elder') await showElder(+id);
+    else if (page === 'cases') watch('/guidance-cases', await showCases());
+    else if (page === 'case') watch('/guidance-cases/' + (+id), await showCase(+id));
+    else if (page === 'settings') await showSettings();
+    else watch('/care-links', await showHome());
+  } catch (e) { view.append(el('div', { class: 'card warn' }, e.message)); }
+}
+
+/**
+ * 지금 화면이 보여 주는 자료(path)를 15초마다 다시 받아 보고, 화면을 그릴 때 받은 것(drawn)과 달라졌으면 다시 그린다.
+ * 특보가 나서 안내가 생기거나, 부모님이 링크를 열거나, 2차 알림이 나가면 새로 고침을 누르지 않아도 화면이 바뀐다.
+ */
+let stopWatch = () => {};
+function watch(path, drawn) {
+  const before = JSON.stringify(drawn);
+  stopWatch = every15s(async () => {
+    if (JSON.stringify(await api('GET', path)) !== before) route();
+  });
+}
+
+// ================================================================ 로그인 · 가입 (API 1, 4)
+function showLogin() {
+  let mode = 'login';
+  const form = el('form', { class: 'card stack' });
+  const draw = () => {
+    clear(form).append(
+      el('h1', {}, mode === 'login' ? '로그인' : '보호자 회원가입'),
+      el('p', { class: 'muted' }, '부모님 댁 지역에 폭염·한파·미세먼지 특보가 나면 부모님께는 문자로, 나에게는 알림으로 알려 드려요.'),
+      field('아이디', el('input', { name: 'userId', required: true, autocomplete: 'username' })),
+      field('비밀번호' + (mode === 'signup' ? ' (8자 이상)' : ''), el('input', { name: 'pwd', type: 'password', required: true, autocomplete: mode === 'login' ? 'current-password' : 'new-password' })),
+      mode === 'signup' && field('이름', el('input', { name: 'displayName', required: true })),
+      mode === 'signup' && field('내 전화번호 (선택)', el('input', { name: 'phone', inputmode: 'tel' })),
+      el('button', { class: 'btn block' }, mode === 'login' ? '로그인' : '가입하기'),
+      el('button', { type: 'button', class: 'btn ghost block', onclick: () => { mode = mode === 'login' ? 'signup' : 'login'; draw(); } },
+        mode === 'login' ? '처음이신가요? 회원가입' : '이미 계정이 있어요'),
+    );
+  };
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const v = values(form);
+    run(form.querySelector('button'), async () => {
+      if (mode === 'signup') await api('POST', '/users', v);
+      const d = await api('POST', '/auth/login', { userId: v.userId, pwd: v.pwd });
+      if (d.role === 'ADMIN') throw new Error('관리자 계정은 관리자 화면(/admin/)을 이용하세요.');
+      TOKENS.save(d);
+      go('#/');
+    });
+  });
+  draw();
+  view.append(form);
+}
+
+// ================================================================ 홈: 내 부모님 (API 11)
+async function showHome() {
+  const links = await api('GET', '/care-links');
+  view.append(el('div', { class: 'row between' }, el('h1', {}, '내 부모님'),
+    el('button', { class: 'btn small', onclick: () => { location.hash = '#/add'; } }, '+ 부모님 등록')));
+  if (!links.length) view.append(el('div', { class: 'card' }, '아직 등록한 부모님이 없어요. 먼저 부모님을 등록해 주세요.'));
+  for (const l of links) {
+    const active = l.statusCode === 'ACTIVE';
+    view.append(el('div', { class: 'card ' + (active ? 'tap accent' : ''), onclick: active ? () => { location.hash = '#/elder/' + l.elderId; } : null },
+      el('div', { class: 'row between' },
+        el('h2', {}, l.displayName, l.relationshipLabel ? el('span', { class: 'muted small' }, ' · ' + l.relationshipLabel) : null),
+        active ? (l.lastCaseStatus && l.lastCaseStatus !== 'CLOSED' ? el('span', { class: 'badge warn' }, '안내 진행 중 · ' + label('caseStatus', l.lastCaseStatus)) : el('span', { class: 'badge good' }, '평소'))
+               : el('span', { class: 'badge' }, '연결 대기·해제')),
+      el('p', { class: 'muted' }, active ? l.regionName + ' · ' + l.phone : '관리자가 확인하면 연결됩니다.'),
+      active && !l.consentSms && el('p', { class: 'small', style: 'color:var(--warn)' }, '문자 수신 동의가 없어 안내가 가지 않아요.'),
+      active && l.registeredLat === null && el('p', { class: 'small', style: 'color:var(--warn)' }, '집 위치가 없어 쉼터를 추천하지 못해요.'),
+    ));
+  }
+  view.append(el('button', { class: 'btn ghost block', onclick: () => { location.hash = '#/link'; } }, '다른 가족이 등록한 부모님에 연결 요청'));
+  return links;   // 그릴 때 쓴 자료 (자동 새로 고침이 이것과 비교한다)
+}
+
+// ================================================================ 부모님 등록 (API 7, 14)
+async function showAddElder() {
+  const regions = (await api('GET', '/regions')).filter(r => r.parentRegionId !== null);
+  const regionSelect = el('select', { name: 'regionId', required: true }, regions.map(r => el('option', { value: r.regionId }, r.regionName)));
+  const form = el('form', { class: 'card stack' },
+    el('h1', {}, '부모님 등록'),
+    field('호칭 (알림에 표시)', el('input', { name: 'displayName', required: true, placeholder: '어머니' })),
+    field('부모님 휴대전화 (안내 문자 받을 번호)', el('input', { name: 'phone', required: true, inputmode: 'tel', placeholder: '010-0000-0000' })),
+    field('사시는 곳 (인천)', regionSelect),
+    locationFields(null, null, regionSelect),
+    field('나와의 관계', el('input', { name: 'relationshipLabel', placeholder: '자녀' })),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consentSms' }), '부모님이 안내 문자 수신에 동의하셨어요'),
+    el('p', { class: 'small muted' }, '동의가 없으면 특보가 나도 문자를 보내지 않습니다. 나중에 바꿀 수 있어요.'),
+    el('button', { class: 'btn block' }, '등록'),
+  );
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const v = values(form);
+    run(form.querySelector('button.block'), async () => {
+      const d = await api('POST', '/elders', { ...v, regionId: +v.regionId, lat: num(v.lat), lng: num(v.lng) });
+      toast('등록했어요.');
+      location.hash = '#/elder/' + d.elderId;
+    });
+  });
+  view.append(form);
+}
+
+/**
+ * 집 위치 고르기. 쉼터는 이 위치에서 360m 안에서 찾는다.
+ * 지도를 눌러 고르는 것이 기본이고, "지금 내 위치"(https · localhost 에서만 됨)와 좌표 직접 입력도 된다.
+ * 세 방법 모두 같은 두 입력칸(lat · lng)을 채운다 → 폼을 보낼 때는 그 두 칸만 읽으면 된다.
+ * @param regionSelect 사시는 곳 선택 상자. 위치를 아직 안 골랐으면 고른 군·구 쪽으로 지도를 옮긴다
+ */
+function locationFields(lat, lng, regionSelect) {
+  const latIn = el('input', { name: 'lat', inputmode: 'decimal', placeholder: '위도 37.4476', value: lat ?? '' });
+  const lngIn = el('input', { name: 'lng', inputmode: 'decimal', placeholder: '경도 126.7314', value: lng ?? '' });
+  const state = el('span', { class: 'small' });
+  const mapBox = el('div', { class: 'map' });
+  const regionCenter = () => REGION_CENTER[regionSelect.selectedOptions[0]?.textContent] || [37.4563, 126.7052];
+  const picked = () => latIn.value !== '' && lngIn.value !== '';
+  const showState = () => {
+    state.textContent = picked() ? '집 위치를 골랐어요.' : '아직 고르지 않았어요 — 지도에서 부모님 댁을 눌러 주세요.';
+    state.style.color = picked() ? 'var(--good)' : 'var(--warn)';
+  };
+  const set = (la, ln) => { latIn.value = Number(la).toFixed(6); lngIn.value = Number(ln).toFixed(6); showState(); };
+  let map = null;
+  setTimeout(() => { map = pickMap(mapBox, picked() ? [+latIn.value, +lngIn.value] : null, regionCenter(), set); }, 0);
+
+  regionSelect.addEventListener('change', () => { if (map && !picked()) map.show(regionCenter()); });
+  const typed = () => { showState(); if (map && picked() && isFinite(+latIn.value) && isFinite(+lngIn.value)) map.move(+latIn.value, +lngIn.value, true); };
+  latIn.addEventListener('change', typed);
+  lngIn.addEventListener('change', typed);
+  const here = el('button', { type: 'button', class: 'btn ghost small', onclick: () => {
+    if (!navigator.geolocation) return toast('이 브라우저에서는 위치를 쓸 수 없어요. 지도에서 골라 주세요.', true);
+    navigator.geolocation.getCurrentPosition(
+      p => { set(p.coords.latitude, p.coords.longitude); if (map) map.move(p.coords.latitude, p.coords.longitude, true); },
+      () => toast('위치를 가져오지 못했어요. 지도에서 골라 주세요.', true));
+  } }, '지금 내 위치');
+  const remove = el('button', { type: 'button', class: 'btn ghost small', onclick: () => { latIn.value = ''; lngIn.value = ''; showState(); } }, '지우기');
+  showState();
+  return el('div', { class: 'stack' },
+    el('div', { class: 'row between' }, el('b', {}, '집 위치'), el('div', { class: 'row' }, here, remove)),
+    state, mapBox,
+    el('details', {}, el('summary', { class: 'small muted' }, '좌표 직접 입력'),
+      el('div', { class: 'row', style: 'margin-top:8px' }, el('div', { class: 'grow' }, latIn), el('div', { class: 'grow' }, lngIn))),
+    el('p', { class: 'small muted' }, '표시를 끌어서 옮길 수 있어요. 위치가 없으면 문자는 가지만 쉼터는 추천하지 못합니다.'));
+}
+
+// ================================================================ 연결 요청 (API 12)
+function showLinkRequest() {
+  const form = el('form', { class: 'card stack' },
+    el('h1', {}, '부모님에 연결 요청'),
+    el('p', { class: 'muted' }, '형제·자매가 이미 등록한 부모님이라면, 부모님 전화번호로 연결을 요청하세요. 관리자가 확인한 뒤 나에게도 알림이 옵니다.'),
+    field('부모님 휴대전화', el('input', { name: 'elderPhone', required: true, inputmode: 'tel' })),
+    field('나와의 관계', el('input', { name: 'relationshipLabel', placeholder: '자녀' })),
+    el('button', { class: 'btn block' }, '연결 요청'));
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    run(form.querySelector('button'), async () => {
+      await api('POST', '/care-links', values(form));
+      toast('요청했어요. 관리자 확인 후 연결됩니다.');
+      location.hash = '#/';
+    });
+  });
+  view.append(form);
+}
+
+// ================================================================ 부모님 상세 (API 8, 9, 10, 13, 31)
+async function showElder(elderId) {
+  const [e, links, regions] = await Promise.all([api('GET', '/elders/' + elderId), api('GET', '/care-links'), api('GET', '/regions')]);
+  const myLink = links.find(l => l.elderId === elderId);
+  view.append(el('a', { href: '#/' }, '← 부모님 목록'));
+
+  // --- 기본 정보 + 문자 동의
+  const consent = el('input', { type: 'checkbox', checked: !!e.consentSms });
+  consent.addEventListener('change', () => run(consent, async () => {
+    if (!consent.checked && !confirm('동의를 철회하면 진행 중인 안내가 종료되고, 특보가 나도 문자를 보내지 않습니다. 계속할까요?')) { consent.checked = true; return; }
+    await api('PUT', `/elders/${elderId}/consent`, { consentSms: consent.checked });
+    toast(consent.checked ? '문자 수신에 동의했어요.' : '동의를 철회했어요.');
+    route();
+  }));
+  view.append(el('section', { class: 'card stack' },
+    el('div', { class: 'row between' }, el('h1', {}, e.displayName), el('span', { class: 'badge' }, '보호자 ' + e.guardianCount + '명')),
+    el('p', { class: 'muted' }, e.regionName + ' · ' + e.phone),
+    el('label', { class: 'check' }, consent, '안내 문자 수신 동의'),
+  ));
+
+  // --- 수정
+  const regionSelect = el('select', { name: 'regionId' }, regions.filter(r => r.parentRegionId !== null)
+    .map(r => el('option', { value: r.regionId, selected: r.regionId === e.registeredRegionId }, r.regionName)));
+  const form = el('form', { class: 'stack', style: 'margin-top:12px' },
+    field('호칭', el('input', { name: 'displayName', value: e.displayName, required: true })),
+    field('휴대전화', el('input', { name: 'phone', value: e.phone, required: true, inputmode: 'tel' })),
+    field('사시는 곳', regionSelect),
+    locationFields(e.registeredLat, e.registeredLng, regionSelect),
+    el('p', { class: 'small muted' }, '사시는 곳(군·구)을 바꾸면 진행 중인 안내는 종료되고, 새 지역의 특보부터 다시 안내합니다.'),
+    el('button', { class: 'btn block' }, '저장'));
+  form.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const v = values(form);
+    run(form.querySelector('button.block'), async () => {
+      await api('PUT', '/elders/' + elderId, { displayName: v.displayName, phone: v.phone, regionId: +v.regionId, lat: num(v.lat), lng: num(v.lng) });
+      toast('저장했어요.');
+      route();
+    });
+  });
+  view.append(el('details', { class: 'card' }, el('summary', {}, el('b', {}, '정보 수정 (호칭·전화·사시는 곳·집 위치)')), form));
+
+  // --- 지금 추천 미리보기
+  const result = el('div', { class: 'stack' });
+  const preview = type => el('button', { class: 'btn ghost', onclick: ev => run(ev.target, async () => {
+    const d = await api('POST', '/recommendations', { elderId, riskType: type });
+    clear(result).append(shelterResult(d, [e.registeredLat, e.registeredLng]));
+  }) }, label('shelterType', type) + ' 찾아보기');
+  view.append(el('section', { class: 'card stack' },
+    el('h2', {}, '지금 가실 수 있는 쉼터'),
+    el('p', { class: 'muted small' }, '집에서 걸어서 10분(360m) 안, 지금 열려 있고, 누구나 들어갈 수 있는 곳을 가까운 순으로 3곳까지 고릅니다. 특보가 나면 이 결과가 부모님 문자에 들어가요.'),
+    e.registeredLat === null ? el('p', { style: 'color:var(--warn)' }, '집 위치를 먼저 저장해 주세요.') : el('div', { class: 'row' }, preview('HEAT'), preview('COLD')),
+    result));
+
+  // --- 최근 안내
+  view.append(el('section', { class: 'card stack' }, el('h2', {}, '최근 안내'),
+    e.recentCases.length ? e.recentCases.map(c => caseRow({ ...c, displayName: null })) : el('p', { class: 'muted' }, '아직 안내가 없어요.')));
+
+  if (myLink) view.append(el('button', { class: 'btn danger block', onclick: ev => run(ev.target, async () => {
+    if (!confirm(e.displayName + ' 연결을 해제할까요? 더 이상 알림을 받지 않습니다.')) return;
+    await api('DELETE', '/care-links/' + myLink.careLinkId);
+    toast('연결을 해제했어요.');
+    location.hash = '#/';
+  }) }, '이 부모님과 연결 해제'));
+}
+
+/** 추천 결과: 지도 + 추천된 곳 + 빠진 곳과 이유 */
+function shelterResult(d, center) {
+  const mapBox = el('div', { class: 'map' });
+  const selected = d.candidates.filter(c => c.decisionCode === 'SELECTED');
+  const others = d.candidates.filter(c => c.decisionCode !== 'SELECTED');
+  const box = el('div', { class: 'stack' },
+    el('p', {}, el('b', {}, label('resultCode', d.resultCode))),
+    mapBox,
+    selected.map(c => el('div', { class: 'card accent' },
+      el('div', { class: 'row between' }, el('b', {}, c.rankNo + '. ' + c.shelterName), el('span', { class: 'badge good' }, c.distanceM + 'm')),
+      el('p', { class: 'muted small' }, (c.address || '') + (c.closesAt ? ' · ' + hm(c.closesAt) + '까지' : '')))),
+    others.length ? el('details', {}, el('summary', {}, '추천에서 빠진 곳 ' + others.length + '곳과 이유'),
+      el('div', { class: 'stack', style: 'margin-top:8px' }, others.map(c => el('div', { class: 'row between small' },
+        el('span', {}, c.shelterName + ' (' + c.distanceM + 'm)'),
+        el('span', { class: 'badge ' + (c.decisionCode === 'UNVERIFIED' ? 'warn' : '') }, label('reason', c.reasonCodes)))))) : null);
+  setTimeout(() => drawMap(mapBox, center[0] === null ? null : center, d.candidates), 0);
+  return box;
+}
+
+// ================================================================ 안내 내역 (API 29, 30)
+async function showCases() {
+  const cases = await api('GET', '/guidance-cases');
+  view.append(el('h1', {}, '안내 내역'));
+  if (!cases.length) view.append(el('div', { class: 'card' }, '아직 안내가 없어요. 부모님 댁 지역에 특보가 나면 여기에 기록됩니다.'));
+  else view.append(el('div', { class: 'stack' }, cases.map(caseRow)));
+  return cases;
+}
+
+function caseRow(c) {
+  const tone = c.caseStatus === 'OPENED' ? 'good' : c.caseStatus === 'ESCALATED' ? 'bad' : c.caseStatus === 'CLOSED' ? '' : 'warn';
+  return el('div', { class: 'card tap', onclick: () => { location.hash = '#/case/' + c.caseId; } },
+    el('div', { class: 'row between' },
+      el('b', {}, (c.displayName ? c.displayName + ' · ' : '') + riskText(c)),
+      el('span', { class: 'badge ' + tone }, label('caseStatus', c.caseStatus))),
+    el('p', { class: 'muted small' }, c.sentAt ? '문자 ' + when(c.sentAt) + (c.openedAt ? ' · 열람 ' + when(c.openedAt) : ' · 아직 안 여심') : '문자 준비 중'));
+}
+
+async function showCase(caseId) {
+  const c = await api('GET', '/guidance-cases/' + caseId);
+  view.append(el('a', { href: '#/cases' }, '← 안내 내역'));
+  view.append(el('section', { class: 'card stack' },
+    el('div', { class: 'row between' }, el('h1', {}, c.displayName + ' · ' + riskText(c)), el('span', { class: 'badge' }, c.regionName)),
+    c.caseStatus === 'ESCALATED' && !c.openedAt && el('div', { class: 'card warn' }, '부모님이 30분 넘게 안내를 열지 않으셨어요. 전화 한번 드려 보세요.'),
+    el('ol', { class: 'timeline' },
+      step('안내 만들어짐', c.createdAt, true),
+      step('부모님께 문자 보냄', c.sentAt, !!c.sentAt),
+      step('부모님이 링크를 여심', c.openedAt, !!c.openedAt),
+      step('미열람 2차 알림 (보호자에게)', c.escalatedAt, !!c.escalatedAt),
+      step('종료' + (c.closeReason ? ' — ' + label('closeReason', c.closeReason) : ''), c.closedAt, !!c.closedAt)),
+    el('p', { class: 'small muted' }, '"문자 보냄"은 통신사가 접수했다는 뜻이고, "여심"은 문자 속 링크를 누르셨다는 뜻이에요. 실제로 쉼터에 가셨는지는 전화로 확인해 주세요.')));
+
+  if (c.mode === 'CAUTION') view.append(el('section', { class: 'card' }, el('h2', {}, '주의 안내'), el('p', { class: 'muted' }, '미세먼지는 쉼터 대신 외출을 줄이라는 주의 안내만 보냅니다.')));
+  else if (c.recommendation) view.append(el('section', { class: 'card stack' }, el('h2', {}, '문자에 안내된 쉼터'),
+    el('p', { class: 'small muted' }, when(c.recommendation.evaluatedAt) + ' 기준 · ' + (c.recommendation.locationSource === 'WEB' ? '부모님이 보낸 현재 위치' : '등록된 집 위치')),
+    shelterResult(c.recommendation, [null, null])));
+  else view.append(el('section', { class: 'card' }, el('h2', {}, '쉼터 추천 없음'), el('p', { class: 'muted' }, '집 위치가 등록되지 않아 쉼터를 찾지 못했어요.')));
+
+  view.append(el('section', { class: 'card stack' }, el('h2', {}, '보낸 알림'),
+    c.deliveries.map(d => el('div', { class: 'stack', style: 'gap:4px;border-top:1px solid var(--line);padding-top:10px' },
+      el('div', { class: 'row between' },
+        el('b', {}, label('recipient', d.recipientType) + ' · ' + label('notificationType', d.notificationType)),
+        el('span', { class: 'badge ' + (d.statusCode === 'SENT' ? 'good' : d.statusCode === 'FAILED' ? 'bad' : 'warn') }, label('deliveryStatus', d.statusCode))),
+      el('p', { class: 'small muted' }, when(d.createdAt) + ' · ' + label('channel', d.channelCode) + ' · ' + label('origin', d.messageOrigin) + (d.attempts > 1 ? ' · 시도 ' + d.attempts + '번' : '')),
+      el('p', { class: 'pre small' }, d.messageSnapshot)))));
+  return c;
+}
+
+function step(what, at, done) {
+  return el('li', { class: done ? 'done' : '' }, el('span', { class: 'dot' }), el('span', { class: 'what' }, what), el('span', { class: 'muted small' }, done ? when(at) : ''));
+}
+
+// ================================================================ 설정 (API 3, 5, 6)
+async function showSettings() {
+  const me = await api('GET', '/users/me');
+  const tokenIn = el('input', { placeholder: 'FCM 기기 토큰' });
+  view.append(el('h1', {}, '설정'),
+    el('section', { class: 'card stack' }, el('h2', {}, '내 계정'), el('p', {}, me.displayName + ' (' + me.loginId + ')'), el('p', { class: 'muted' }, me.phone || '전화번호 없음')),
+    el('section', { class: 'card stack' }, el('h2', {}, '앱 알림'),
+      el('p', {}, '기기 토큰: ', el('span', { class: 'badge ' + (me.hasPushToken ? 'good' : '') }, me.hasPushToken ? '등록됨' : '없음')),
+      el('p', { class: 'small muted' }, '휴대폰 앱을 설치하면 앱이 기기 토큰을 자동으로 등록합니다. 이 화면(웹)에서는 시험용으로 직접 넣을 수 있어요. 토큰이 없으면 시연 모드에서는 모의 발송으로 기록됩니다.'),
+      tokenIn,
+      el('div', { class: 'row' },
+        el('button', { class: 'btn small', onclick: ev => run(ev.target, async () => { await api('PUT', '/users/me/push-token', { pushToken: tokenIn.value.trim() }); toast('저장했어요.'); route(); }) }, '토큰 저장'),
+        me.hasPushToken ? el('button', { class: 'btn small ghost', onclick: ev => run(ev.target, async () => { await api('PUT', '/users/me/push-token', { pushToken: '' }); toast('삭제했어요.'); route(); }) }, '토큰 삭제') : null)),
+    el('button', { class: 'btn danger block', onclick: async () => { try { await api('POST', '/auth/logout'); } catch (e) { /* 이미 만료돼도 로그아웃은 진행 */ } TOKENS.clear(); go('#/login'); } }, '로그아웃'));
+}
+
+// ================================================================ 작은 도우미
+function field(text, input) { return el('label', { class: 'field' }, text, input); }
+function values(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = v; }); form.querySelectorAll('input[type=checkbox][name]').forEach(c => { o[c.name] = c.checked; }); return o; }
+function num(v) { return v === '' || v === undefined || v === null ? null : Number(v); }
+
+route(); // 첫 화면
+</script>
+</body>
+</html>

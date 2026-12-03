@@ -179,7 +179,7 @@ function drawMap(container, center, shelters, onPick) {
 /** 인천 군·구의 대략적인 가운데 (집 위치를 고르는 지도가 처음 보여 줄 곳. 정확한 값일 필요는 없다) */
 const REGION_CENTER = {
   '미추홀구': [37.4635, 126.6503], '연수구': [37.4102, 126.6783], '남동구': [37.4470, 126.7310], '부평구': [37.5070, 126.7219],
-  '계양구': [37.5372, 126.7377], '서구': [37.5455, 126.6760], '제물포구': [37.4738, 126.6322], '영종구': [37.4930, 126.5340],
+  '계양구': [37.5372, 126.7377], '서해구': [37.5455, 126.6760], '제물포구': [37.4738, 126.6322], '영종구': [37.4930, 126.5340],
   '검단구': [37.6020, 126.6600], '강화군': [37.7467, 126.4880], '옹진군': [37.2560, 126.4830],
 };
 
@@ -206,4 +206,49 @@ function pickMap(container, point, fallback, onPick) {
   // 접혀 있던 영역(정보 수정)이 펼쳐지면 지도 상자의 크기가 바뀐다 → 그때 지도를 다시 맞춘다
   new ResizeObserver(() => map.invalidateSize()).observe(container);
   return { move, show: center => map.setView(center, 14) };
+}
+
+// ================================================================ 주소 검색 (도로명 · 지번 → 위도 · 경도)
+/** 바깥 스크립트를 한 번만 불러온다 */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const found = document.querySelector(`script[data-src="${src}"]`);
+    if (found) return found.dataset.ready ? resolve() : found.addEventListener('load', resolve);
+    const script = el('script', { src, 'data-src': src });
+    script.addEventListener('load', () => { script.dataset.ready = '1'; resolve(); });
+    script.addEventListener('error', () => { script.remove(); reject(new Error('스크립트를 불러오지 못했습니다: ' + src)); });
+    document.head.append(script);
+  });
+}
+
+/** "주소로 찾기"를 쓸 수 있는가 (config.js 에 카카오 JavaScript 키가 있는가) */
+const addressSearchEnabled = () => !!(window.SUMTEO_CONFIG && window.SUMTEO_CONFIG.kakaoJsKey);
+
+/**
+ * 주소 검색 창을 box 안에 띄운다. 주소를 고르면 좌표로 바꿔 onFound 에 넘긴다.
+ *   ① 카카오(다음) 우편번호 서비스 — 도로명 · 지번 · 건물 이름으로 찾는 창 (키가 필요 없다)
+ *   ② 카카오 지도 API 의 주소 → 좌표 변환 (JavaScript 키가 필요하다)
+ * 서버는 지금처럼 위도 · 경도만 받는다. 주소를 좌표로 바꾸는 일은 화면에서 끝난다.
+ * @param onFound ({ lat, lng, address, sido, sigungu }) => void
+ */
+async function openAddressSearch(box, onFound) {
+  try {
+    await loadScript('https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js');
+    await loadScript(`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${window.SUMTEO_CONFIG.kakaoJsKey}&libraries=services&autoload=false`);
+    await new Promise(resolve => kakao.maps.load(resolve));
+  } catch (e) {
+    return toast('주소 검색을 불러오지 못했어요. 지도에서 골라 주세요.', true);
+  }
+  box.classList.remove('hidden');
+  new daum.Postcode({
+    width: '100%', height: '100%',
+    oncomplete: data => {
+      box.classList.add('hidden');
+      const address = data.roadAddress || data.jibunAddress;
+      new kakao.maps.services.Geocoder().addressSearch(address, (result, status) => {
+        if (status !== kakao.maps.services.Status.OK || !result.length) return toast('이 주소의 위치를 찾지 못했어요. 지도에서 골라 주세요.', true);
+        onFound({ lat: +result[0].y, lng: +result[0].x, address, sido: data.sido, sigungu: data.sigungu });
+      });
+    },
+  }).embed(box);
 }

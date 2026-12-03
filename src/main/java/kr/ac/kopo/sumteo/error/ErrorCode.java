@@ -23,6 +23,7 @@ public enum ErrorCode {
     FAILURE_LOGIN(400, "아이디 또는 비밀번호가 맞지 않습니다.", "Invalid login id or password."),
     DUPLICATED_LOGIN_ID(409, "이미 사용 중인 아이디입니다.", "Login id already exists."),
     NOT_FOUND_USER(404, "사용자를 찾을 수 없습니다.", "User not found."),
+    USER_PROFILE_CHANGED(409, "다른 관리자가 정보를 수정했습니다. 상세를 다시 열어 최신 값을 확인해 주세요.", "The user profile has changed."),
     FAILURE_JWT_VERIFIED(401, "로그인이 필요합니다.", "Authentication required."),
     INVALID_JWT(401, "올바르지 않은 토큰입니다.", "Invalid token."),
     JWT_EXPIRED(401, "토큰이 만료되었습니다. 다시 로그인하세요.", "Token expired."),

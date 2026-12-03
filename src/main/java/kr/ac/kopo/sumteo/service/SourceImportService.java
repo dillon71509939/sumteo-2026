@@ -49,6 +49,10 @@ public class SourceImportService {
 
     @Value("${sumteo.llm.remark-limit}")
     private int remarkLimit;
+    @Value("${sumteo.public-data.sido}")
+    private String sido;
+    @Value("${sumteo.public-data.shelter-max-pages}")
+    private int shelterMaxPages;
 
     /** API 20 */
     public ImportSourceResponseDto importCsv(ImportSourceRequestDto request) {
@@ -75,23 +79,52 @@ public class SourceImportService {
         return importRows(sourceName, datasetCode, shelterType, rows);
     }
 
-    /** API 15·16: 공공데이터포털에서 바로 수집 */
+    /**
+     * API 15·16: 재난안전데이터공유플랫폼에서 바로 수집.
+     * 이 API 는 전국 자료를 쪽 단위로 준다 (지역으로 거르는 요청 변수가 없다). 그래서 쪽을 넘기며 받아 인천 것만 남긴다.
+     *   page 를 주면 그 쪽만, 안 주면 1쪽부터 끝까지(마지막 쪽 = 받은 건수가 한 쪽 크기보다 적은 쪽, 최대 shelter-max-pages 쪽).
+     * @return fetched = 인천으로 걸러낸 뒤의 건수
+     */
     public FetchSourceResponseDto fetchPublic(FetchSourceRequestDto request) {
         boolean heat = request.dataset().equals("heat");
-        int page = request.page() == null ? 1 : request.page();
-        int rowCount = request.rows() == null ? 500 : request.rows();
-        PublicDataClient.Fetched fetched = heat ? publicDataClient.heatShelters(page, rowCount) : publicDataClient.coldShelters(page, rowCount);
+        int rowCount = request.rows() == null ? 1000 : request.rows();
+        int firstPage = request.page() == null ? 1 : request.page();
+        int lastPage = request.page() == null ? shelterMaxPages : request.page();
 
         List<RawRow> rows = new ArrayList<>();
-        for (Map<String, Object> item : fetched.items()) {   // 값을 전부 글자로 바꿔 CSV 와 같은 모양으로
-            Map<String, String> row = new LinkedHashMap<>();
-            item.forEach((key, value) -> row.put(key, value == null ? null : String.valueOf(value)));
-            rows.add(new RawRow(row, toJson(item), true));
+        for (int page = firstPage; page <= lastPage; page++) {
+            List<Map<String, Object>> items = (heat ? publicDataClient.heatShelters(page, rowCount) : publicDataClient.coldShelters(page, rowCount)).items();
+            for (Map<String, Object> item : items) {   // 값을 전부 글자로 바꿔 CSV 와 같은 모양으로
+                Map<String, String> row = new LinkedHashMap<>();
+                item.forEach((key, value) -> row.put(key, value == null ? null : String.valueOf(value)));
+                if (row.values().stream().anyMatch(value -> value != null && value.contains(sido))) {   // 주소 칸에 "인천광역시"가 있는 줄만
+                    spreadWeekendHours(row);
+                    rows.add(new RawRow(row, toJson(item), true));
+                }
+            }
+            if (items.size() < rowCount) {
+                break;   // 마지막 쪽
+            }
         }
         ImportSourceResponseDto summary = heat
-                ? importRows("DATA_GO_KR", "15013199", ShelterType.HEAT, rows)
-                : importRows("MOIS", "15139703", ShelterType.COLD, rows);
-        return new FetchSourceResponseDto(fetched.items().size(), summary);
+                ? importRows("SAFETYDATA", "DSSP-IF-10942", ShelterType.HEAT, rows)
+                : importRows("SAFETYDATA", "DSSP-IF-10804", ShelterType.COLD, rows);
+        return new FetchSourceResponseDto(rows.size(), summary);
+    }
+
+    /**
+     * 무더위쉼터 API 는 주말·공휴일 운영시각을 한 쌍(WKEND_HDAY_OPER_BEGIN_TIME · END_TIME)으로 준다.
+     * 우리 표준은 토 · 일 · 공휴일이 따로라서 같은 값을 세 요일에 펼쳐 넣는다. 주말에 운영하지 않는 곳(…WKEND_HDAY_OPN_AT = N)은 넣지 않는다 → 휴무.
+     */
+    private void spreadWeekendHours(Map<String, String> row) {
+        String begin = row.get("WKEND_HDAY_OPER_BEGIN_TIME"), end = row.get("WKEND_HDAY_OPER_END_TIME");
+        if (begin == null || end == null || "N".equalsIgnoreCase(row.get("CHCK_MATTER_WKEND_HDAY_OPN_AT"))) {
+            return;
+        }
+        for (String day : List.of("토요일", "일요일", "공휴일")) {
+            row.put(day + "운영시작시각", begin);
+            row.put(day + "운영종료시각", end);
+        }
     }
 
     private ImportSourceResponseDto importRows(String sourceName, String datasetCode, ShelterType shelterType, List<RawRow> rows) {

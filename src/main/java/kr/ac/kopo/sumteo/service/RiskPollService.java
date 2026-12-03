@@ -58,7 +58,7 @@ public class RiskPollService {
         try {
             fetched = publicDataClient.weatherWarnings();
         } catch (RuntimeException e) {
-            log.warn("[기상특보 조회 실패] {}", e.getMessage());
+            log.warn("[기상특보 조회 실패] {}", PublicDataClient.reasonOf(e));
             return 0;
         }
         String status = "";                                       // 항목이 없다 = 발효 중인 특보가 없다
@@ -165,7 +165,7 @@ public class RiskPollService {
                     handled++;
                 }
             } catch (RuntimeException e) {
-                log.warn("[에어코리아 조회 실패] {} {}", target.code(), e.getMessage());
+                log.warn("[에어코리아 조회 실패] {} {}", target.code(), PublicDataClient.reasonOf(e));
             }
         }
         return handled;

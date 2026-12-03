@@ -1,0 +1,49 @@
+# 배포 서버에서:  docker compose up -d --build
+# 같은 폴더에 필요한 것:  app.jar · Dockerfile · compose.yaml · .env · database/ (SQL 3개)
+services:
+  api:
+    build: .
+    ports:
+      - "${API_PORT}:8080"            # 팀 포트 8N02 → 컨테이너 안 8080
+      # 데이터 수신 소켓(F1, 컨테이너 안 9090)은 밖으로 열지 않는다. 서버 밖에서 소켓으로 보내 보려면 팀 번호대에서 하나를 연다:
+      # - "8N03:9090"
+    env_file: .env
+    environment:
+      # 컨테이너끼리는 localhost 가 아니라 서비스 이름(db)으로 부른다
+      DB_URL: jdbc:mysql://db:3306/sumteo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true&useSSL=false
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      SERVER_PORT: 8080
+    depends_on:
+      db:
+        condition: service_healthy   # DB 가 준비된 뒤에 API 를 켠다
+    mem_limit: 500m
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Seoul
+    # 메모리를 적게 쓰도록 줄인 설정 (팀 전체 900MB)
+    command: >
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+      --performance-schema=OFF --innodb-buffer-pool-size=64M --max-connections=30
+    volumes:
+      - dbdata:/var/lib/mysql
+      # 처음 켤 때(빈 DB) 한 번만 00 → 01 → 02 순서로 자동 실행된다
+      - ./database/00_create_db.sql:/docker-entrypoint-initdb.d/00_create_db.sql:ro
+      - ./database/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 350m
+    restart: unless-stopped
+    # DB 포트는 열지 않는다 (API 만 쓴다). DBeaver 로 직접 보려면 팀 번호대에서 하나를 연다:
+    # ports: ["8N10:3306"]
+
+volumes:
+  dbdata:

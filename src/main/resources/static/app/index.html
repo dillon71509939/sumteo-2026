@@ -7,19 +7,20 @@
 <link rel="stylesheet" href="/common.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
-<body>
+<body class="guardian-ui">
 <header class="topbar"><div class="inner">
-  <a class="brand" href="#/">숨터</a>
+  <a class="brand" href="#/"><i class="shelter-mark" aria-hidden="true"></i>숨터 <small>보호자</small></a>
   <span class="grow muted small" id="who"></span>
-  <nav class="tabs hidden" id="nav">
-    <button data-go="#/">부모님</button>
-    <button data-go="#/cases">안내 내역</button>
-    <button data-go="#/settings">설정</button>
+  <nav class="tabs hidden" id="nav" aria-label="보호자 메뉴">
+    <button data-go="#/"><i class="nav-icon icon-user" aria-hidden="true"></i>부모님</button>
+    <button data-go="#/cases"><i class="nav-icon icon-mail" aria-hidden="true"></i>안내 내역</button>
+    <button data-go="#/settings"><i class="nav-icon icon-sliders" aria-hidden="true"></i>설정</button>
   </nav>
 </div></header>
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/config.js"></script>
 <script src="/common.js"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
@@ -45,7 +46,12 @@ async function render() {
   const loggedIn = !!TOKENS.access;
   const tab = page === 'cases' || page === 'case' ? '#/cases' : page === 'settings' ? '#/settings' : '#/';
   nav.classList.toggle('hidden', !loggedIn);
-  nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
+  document.body.classList.toggle('signed-in', loggedIn);
+  nav.querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', b.dataset.go === tab);
+    if (b.dataset.go === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   document.getElementById('who').textContent = loggedIn ? TOKENS.name + ' 님' : '';
   stopWatch(); stopWatch = () => {};
   clear(view);
@@ -54,29 +60,35 @@ async function render() {
     if (page === 'add') await showAddElder();
     else if (page === 'link') showLinkRequest();
     else if (page === 'elder') await showElder(+id);
-    else if (page === 'cases') watch('/guidance-cases', await showCases());
-    else if (page === 'case') watch('/guidance-cases/' + (+id), await showCase(+id));
+    else if (page === 'cases') watch(() => api('GET', '/guidance-cases'), await showCases());
+    else if (page === 'case') watch(() => api('GET', '/guidance-cases/' + (+id)), await showCase(+id));
     else if (page === 'settings') await showSettings();
-    else watch('/care-links', await showHome());
+    else {
+      const home = await loadHome();
+      showHome(home);
+      watch(loadHome, home);
+    }
   } catch (e) { view.append(el('div', { class: 'card warn' }, e.message)); }
 }
 
 /**
- * 지금 화면이 보여 주는 자료(path)를 15초마다 다시 받아 보고, 화면을 그릴 때 받은 것(drawn)과 달라졌으면 다시 그린다.
+ * 화면별 조회 함수를 15초마다 실행하고, 처음 그릴 때 받은 자료와 달라지면 갱신한다.
  * 특보가 나서 안내가 생기거나, 부모님이 링크를 열거나, 2차 알림이 나가면 새로 고침을 누르지 않아도 화면이 바뀐다.
  */
 let stopWatch = () => {};
-function watch(path, drawn) {
+function watch(load, drawn) {
   const before = JSON.stringify(drawn);
+  const routeHash = location.hash;
   stopWatch = every15s(async () => {
-    if (JSON.stringify(await api('GET', path)) !== before) route();
+    const next = await load();
+    if (location.hash === routeHash && JSON.stringify(next) !== before) route();
   });
 }
 
 // ================================================================ 로그인 · 가입 (API 1, 4)
 function showLogin() {
   let mode = 'login';
-  const form = el('form', { class: 'card stack' });
+  const form = el('form', { class: 'card stack login-panel' });
   const draw = () => {
     clear(form).append(
       el('h1', {}, mode === 'login' ? '로그인' : '보호자 회원가입'),
@@ -106,25 +118,53 @@ function showLogin() {
 }
 
 // ================================================================ 홈: 내 부모님 (API 11)
-async function showHome() {
-  const links = await api('GET', '/care-links');
-  view.append(el('div', { class: 'row between' }, el('h1', {}, '내 부모님'),
-    el('button', { class: 'btn small', onclick: () => { location.hash = '#/add'; } }, '+ 부모님 등록')));
-  if (!links.length) view.append(el('div', { class: 'card' }, '아직 등록한 부모님이 없어요. 먼저 부모님을 등록해 주세요.'));
+function loadHome() {
+  return Promise.all([api('GET', '/care-links'), api('GET', '/guidance-cases').catch(() => null)]);
+}
+
+function showHome([links, cases]) {
+  view.append(el('div', { class: 'row between page-heading' }, el('h1', {}, '내 부모님'),
+    links.length ? el('a', { class: 'btn ghost small', href: '#/add' }, '+ 부모님 등록') : null));
+  if (!links.length) view.append(el('section', { class: 'card family-card stack' },
+    el('h2', {}, '첫 번째 부모님을 등록해 주세요.'),
+    el('p', { class: 'muted' }, '부모님 댁 지역에 특보가 나면 이곳에서 안내를 확인할 수 있어요.'),
+    el('a', { class: 'btn', href: '#/add' }, '부모님 등록하기')));
   for (const l of links) {
     const active = l.statusCode === 'ACTIVE';
-    view.append(el('div', { class: 'card ' + (active ? 'tap accent' : ''), onclick: active ? () => { location.hash = '#/elder/' + l.elderId; } : null },
-      el('div', { class: 'row between' },
-        el('h2', {}, l.displayName, l.relationshipLabel ? el('span', { class: 'muted small' }, ' · ' + l.relationshipLabel) : null),
-        active ? (l.lastCaseStatus && l.lastCaseStatus !== 'CLOSED' ? el('span', { class: 'badge warn' }, '안내 진행 중 · ' + label('caseStatus', l.lastCaseStatus)) : el('span', { class: 'badge good' }, '평소'))
-               : el('span', { class: 'badge' }, '연결 대기·해제')),
-      el('p', { class: 'muted' }, active ? l.regionName + ' · ' + l.phone : '관리자가 확인하면 연결됩니다.'),
-      active && !l.consentSms && el('p', { class: 'small', style: 'color:var(--warn)' }, '문자 수신 동의가 없어 안내가 가지 않아요.'),
-      active && l.registeredLat === null && el('p', { class: 'small', style: 'color:var(--warn)' }, '집 위치가 없어 쉼터를 추천하지 못해요.'),
-    ));
+    const ongoing = active && cases ? cases.filter(c => c.elderId === l.elderId && c.caseStatus !== 'CLOSED') : [];
+    const latest = ongoing.find(c => c.caseStatus === 'ESCALATED' && !c.openedAt) || ongoing[0];
+    const status = latest?.caseStatus || l.lastCaseStatus;
+    const needsCall = active && status === 'ESCALATED' && !latest?.openedAt;
+    let message = cases ? '현재 진행 중인 안내가 없어요.' : '최근 안내를 불러오지 못했어요.';
+    if (!active) message = '현재 연결이 활성화되어 있지 않아요.';
+    else if (needsCall) message = '아직 안내를 열어 보지 않으셨어요.';
+    else if (latest?.openedAt || status === 'OPENED') message = '부모님이 안내를 열어 보셨어요.';
+    else if (status === 'SENT') message = '부모님께 안내 문자를 보냈어요.';
+    else if (status === 'CREATED') message = '부모님께 보낼 안내를 준비하고 있어요.';
+
+    const elderUrl = '#/elder/' + l.elderId;
+    const phone = active && l.phone ? l.phone.replace(/[^0-9+]/g, '') : '';
+    const caseLink = latest && el('a', { class: needsCall && phone ? 'text-action' : 'btn', href: '#/case/' + latest.caseId }, '안내 상세 보기');
+    const times = latest ? [['문자 발송', latest.sentAt], ['안내 열람', latest.openedAt],
+      ['2차 알림', needsCall && latest.escalatedAt]].filter(([, time]) => time) : [];
+    view.append(el('section', { class: 'card family-card stack' + (needsCall ? ' follow-up' : '') },
+      el('div', { class: 'family-heading' },
+        el('span', { class: 'profile-tile', 'aria-hidden': 'true' }, el('i', { class: 'nav-icon icon-user' })),
+        el('div', { class: 'family-person' }, el('h2', {}, l.displayName),
+          active && el('p', { class: 'family-meta' }, [l.relationshipLabel, l.regionName].filter(Boolean).join(' · '))),
+        active ? el('a', { class: 'text-action', href: elderUrl }, '부모님 정보 ›') : el('span', { class: 'badge' }, '연결 확인 필요')),
+      el('div', { class: 'family-status stack' },
+        latest && el('span', { class: 'weather-label', 'data-severity': latest.severityCode }, riskText(latest)),
+        el('p', { class: 'family-message' }, message),
+        times.length > 0 && el('dl', { class: 'family-times' }, times.map(([name, time]) =>
+          el('div', {}, el('dt', {}, name), el('dd', {}, when(time)))))),
+      active && el('div', { class: 'row family-actions' },
+          needsCall && phone && el('a', { class: 'btn', href: 'tel:' + phone }, '전화하기'),
+          caseLink || el('a', { class: 'text-action', href: '#/cases' }, '안내 내역 보기 ›')),
+      active && !l.consentSms && el('p', { class: 'family-note' }, '문자 안내를 받으려면 부모님 정보에서 수신 동의를 확인해 주세요.'),
+      active && l.registeredLat === null && el('p', { class: 'family-note' }, '쉼터를 추천받으려면 부모님 정보에 집 위치를 등록해 주세요.')));
   }
-  view.append(el('button', { class: 'btn ghost block', onclick: () => { location.hash = '#/link'; } }, '다른 가족이 등록한 부모님에 연결 요청'));
-  return links;   // 그릴 때 쓴 자료 (자동 새로 고침이 이것과 비교한다)
+  view.append(el('a', { class: 'family-link', href: '#/link' }, '가족이 등록한 부모님 연결 요청', el('i', { class: 'chevron', 'aria-hidden': 'true' })));
 }
 
 // ================================================================ 부모님 등록 (API 7, 14)
@@ -156,13 +196,13 @@ async function showAddElder() {
 
 /**
  * 집 위치 고르기. 쉼터는 이 위치에서 360m 안에서 찾는다.
- * 지도를 눌러 고르는 것이 기본이고, "지금 내 위치"(https · localhost 에서만 됨)와 좌표 직접 입력도 된다.
+ * 지도를 눌러 고르는 것이 기본이고, "주소로 찾기"와 "지금 내 위치"(https · localhost 에서만 됨)도 된다. 좌표 숫자는 화면에 보이지 않는다.
  * 세 방법 모두 같은 두 입력칸(lat · lng)을 채운다 → 폼을 보낼 때는 그 두 칸만 읽으면 된다.
  * @param regionSelect 사시는 곳 선택 상자. 위치를 아직 안 골랐으면 고른 군·구 쪽으로 지도를 옮긴다
  */
 function locationFields(lat, lng, regionSelect) {
-  const latIn = el('input', { name: 'lat', inputmode: 'decimal', placeholder: '위도 37.4476', value: lat ?? '' });
-  const lngIn = el('input', { name: 'lng', inputmode: 'decimal', placeholder: '경도 126.7314', value: lng ?? '' });
+  const latIn = el('input', { name: 'lat', type: 'hidden', value: lat ?? '' });   // 좌표는 화면에 보이지 않는다. 서버에 보낼 값만 담아 둔다
+  const lngIn = el('input', { name: 'lng', type: 'hidden', value: lng ?? '' });
   const state = el('span', { class: 'small' });
   const mapBox = el('div', { class: 'map' });
   const regionCenter = () => REGION_CENTER[regionSelect.selectedOptions[0]?.textContent] || [37.4563, 126.7052];
@@ -185,13 +225,25 @@ function locationFields(lat, lng, regionSelect) {
       p => { set(p.coords.latitude, p.coords.longitude); if (map) map.move(p.coords.latitude, p.coords.longitude, true); },
       () => toast('위치를 가져오지 못했어요. 지도에서 골라 주세요.', true));
   } }, '지금 내 위치');
-  const remove = el('button', { type: 'button', class: 'btn ghost small', onclick: () => { latIn.value = ''; lngIn.value = ''; showState(); } }, '지우기');
+  const remove = el('button', { type: 'button', class: 'btn ghost small', onclick: () => { latIn.value = ''; lngIn.value = ''; chosen.textContent = ''; showState(); } }, '지우기');
+
+  // 주소로 찾기: 주소를 고르면 지도에 표시가 찍히고, 사시는 곳(군·구)도 그 주소에 맞춘다. 표시는 끌어서 고칠 수 있다
+  const searchBox = el('div', { class: 'hidden', style: 'height:420px;border-radius:14px;overflow:hidden' });
+  const chosen = el('span', { class: 'small muted' });
+  const search = !addressSearchEnabled() ? null : el('button', { type: 'button', class: 'btn block', onclick: () => openAddressSearch(searchBox, found => {
+    if (!found.sido.includes('인천')) return toast('인천 주소만 등록할 수 있어요.', true);
+    const district = [...regionSelect.options].find(o => o.textContent.trim() === found.sigungu);
+    if (district) regionSelect.value = district.value;
+    set(found.lat, found.lng);
+    if (map) map.move(found.lat, found.lng, true);
+    chosen.textContent = found.address;
+  }) }, '주소로 찾기');
   showState();
   return el('div', { class: 'stack' },
     el('div', { class: 'row between' }, el('b', {}, '집 위치'), el('div', { class: 'row' }, here, remove)),
+    search, searchBox, chosen,
     state, mapBox,
-    el('details', {}, el('summary', { class: 'small muted' }, '좌표 직접 입력'),
-      el('div', { class: 'row', style: 'margin-top:8px' }, el('div', { class: 'grow' }, latIn), el('div', { class: 'grow' }, lngIn))),
+    latIn, lngIn,
     el('p', { class: 'small muted' }, '표시를 끌어서 옮길 수 있어요. 위치가 없으면 문자는 가지만 쉼터는 추천하지 못합니다.'));
 }
 
@@ -308,8 +360,8 @@ async function showCases() {
 }
 
 function caseRow(c) {
-  const tone = c.caseStatus === 'OPENED' ? 'good' : c.caseStatus === 'ESCALATED' ? 'bad' : c.caseStatus === 'CLOSED' ? '' : 'warn';
-  return el('div', { class: 'card tap', onclick: () => { location.hash = '#/case/' + c.caseId; } },
+  const tone = c.caseStatus === 'OPENED' ? 'good' : c.caseStatus === 'ESCALATED' ? 'warn' : c.caseStatus === 'SENT' ? 'info' : '';
+  return el('a', { class: 'card tap case-row', href: '#/case/' + c.caseId },
     el('div', { class: 'row between' },
       el('b', {}, (c.displayName ? c.displayName + ' · ' : '') + riskText(c)),
       el('span', { class: 'badge ' + tone }, label('caseStatus', c.caseStatus))),

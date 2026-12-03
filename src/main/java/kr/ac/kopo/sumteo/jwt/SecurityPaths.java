@@ -18,7 +18,7 @@ public final class SecurityPaths {
             "/w/**",                // 부모님 문자 링크: 로그인이 없고 주소의 토큰이 신분증이다
             // 화면 파일(HTML·JS·CSS). 화면이 부르는 API 는 아래 목록에 없으므로 토큰이 필요하다
             "/", "/app", "/app/", "/app/index.html", "/admin", "/admin/", "/admin/index.html",
-            "/common.js", "/common.css", "/vendor/**", "/favicon.ico",
+            "/common.js", "/common.css", "/config.js", "/vendor/**", "/favicon.ico",
             "/health",
             "/swagger-ui/**",
             "/swagger-ui.html",

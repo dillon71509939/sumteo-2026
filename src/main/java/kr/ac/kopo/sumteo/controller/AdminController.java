@@ -5,6 +5,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import kr.ac.kopo.sumteo.constant.LlmUseCase;
+import kr.ac.kopo.sumteo.constant.Role;
+import jakarta.validation.Valid;
+import kr.ac.kopo.sumteo.dto.admin.UpdateUserProfileRequestDto;
 import kr.ac.kopo.sumteo.dto.admin.ReviewLlmExecutionRequestDto;
 import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
 import kr.ac.kopo.sumteo.service.AdminService;
@@ -23,6 +26,27 @@ public class AdminController {
 
     private final AdminService adminService;
     private final CareLinkService careLinkService;
+
+    @Operation(summary = "사용자 목록", description = "관리자가 아이디·이름과 역할로 검색합니다. 페이지는 0부터 시작하며 20명씩 표시합니다.")
+    @GetMapping("/users")
+    public ResponseEntity<?> findUsers(@RequestParam(defaultValue = "") String q,
+                                       @RequestParam(required = false) Role role,
+                                       @RequestParam(defaultValue = "0") int page) {
+        return ResponseUtil.SUCCESS(adminService.findUsers(q, role, page));
+    }
+
+    @Operation(summary = "사용자 상세 및 부모님 연결 조회")
+    @GetMapping("/users/{userId}")
+    public ResponseEntity<?> findUserDetail(@PathVariable Long userId, @AuthenticationPrincipal JwtPrincipal loginUser) {
+        return ResponseUtil.SUCCESS(adminService.findUserDetail(userId, loginUser.getUserId()));
+    }
+
+    @Operation(summary = "사용자 이름·전화번호 수정")
+    @PutMapping("/users/{userId}/profile")
+    public ResponseEntity<?> updateUserProfile(@PathVariable Long userId,
+                                               @Valid @RequestBody UpdateUserProfileRequestDto request) {
+        return ResponseUtil.SUCCESS(adminService.updateUserProfile(userId, request));
+    }
 
     @Operation(summary = "대시보드 (ADMIN)", description = "정상·제외 건수 · 발송 성공률 · 열람률 · 2차 알림 건수 (기획안 F13)")
     @ApiResponses({

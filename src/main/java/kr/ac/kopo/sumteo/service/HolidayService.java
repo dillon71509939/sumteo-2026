@@ -82,7 +82,7 @@ public class HolidayService {
                 holidays = publicDataClient.holidays(date.getYear(), date.getMonthValue());
                 monthCache.put(month, holidays);               // 받아 왔을 때만 기억한다
             } catch (RuntimeException e) {
-                log.warn("[특일 API 실패 — 설정 목록만 사용, 10분 뒤 다시 시도] {}", e.getMessage());
+                log.warn("[특일 API 실패 — 설정 목록만 사용, 10분 뒤 다시 시도] {}", PublicDataClient.reasonOf(e));
                 retryAfter = LocalDateTime.now().plusMinutes(10);
                 return false;
             }

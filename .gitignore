@@ -10,3 +10,9 @@ logs/
 .env
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
+
+# NAS 배포 묶음 (비밀번호 · 키 · jar 가 들어 있다)
+deploy-nas/
+
+# 제출용 묶음 (zip 에 .env 가 들어 있다)
+_제출/

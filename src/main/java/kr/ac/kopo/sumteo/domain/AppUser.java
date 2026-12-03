@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
@@ -16,6 +17,7 @@ import java.time.LocalTime;
 
 /** #01 app_user 한 행 = 회원 한 명 (보호자 또는 관리자) */
 @Entity
+@DynamicUpdate
 @Table(name = "app_user")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -49,5 +51,10 @@ public class AppUser extends BaseCreatedEntity {
 
     public void updatePushToken(String pushToken) {
         this.pushToken = pushToken;
+    }
+
+    public void updateProfile(String displayName, String phone) {
+        this.displayName = displayName;
+        this.phone = phone;
     }
 }

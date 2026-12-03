@@ -27,8 +27,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 공공데이터포털(data.go.kr) 5종 호출 (API 명세서 15~19번).
- *   15013199 무더위쉼터 · 15139703 한파쉼터 · 15000415 기상특보 · 15073861 에어코리아 · 15012690 특일(공휴일)
+ * 공공 API 5종 호출 (API 명세서 15~19번).
+ *   공공데이터포털(data.go.kr):            15000415 기상특보 · 15073861 에어코리아 · 15012690 특일(공휴일)   — 인증키 하나를 같이 쓴다
+ *   재난안전데이터공유플랫폼(safetydata.go.kr): DSSP-IF-10942 무더위쉼터 · DSSP-IF-10804 한파쉼터            — 인증키가 API 마다 따로다
  * 응답 JSON 안의 항목 목록을 "열 이름 → 값" Map 목록으로 돌려준다. 열 이름은 데이터셋마다 달라서 그대로 넘기고,
  * 표준 이름으로 바꾸는 것은 수집 서비스(F2)가 한다.
  * 인증키(sumteo.public-data.service-key)가 비어 있으면 꺼진 상태다.
@@ -54,8 +55,10 @@ public class PublicDataClient {
 
     @Value("${sumteo.public-data.service-key}")
     private String serviceKey;
-    @Value("${sumteo.public-data.sido}")
-    private String sido;
+    @Value("${sumteo.public-data.safety-heat-key}")
+    private String safetyHeatKey;
+    @Value("${sumteo.public-data.safety-cold-key}")
+    private String safetyColdKey;
     @Value("${sumteo.public-data.heat-url}")
     private String heatUrl;
     @Value("${sumteo.public-data.cold-url}")
@@ -73,29 +76,29 @@ public class PublicDataClient {
         return serviceKey != null && !serviceKey.isBlank();
     }
 
-    /** 15. 무더위쉼터 (인천만) */
+    /** 15. 무더위쉼터 (전국. 지역으로 거르는 요청 변수가 없어 받은 뒤 SourceImportService 가 인천만 고른다) */
     public Fetched heatShelters(int page, int rows) {
-        return get(heatUrl, Map.of("pageNo", String.valueOf(page), "numOfRows", String.valueOf(rows), "type", "json", "ctprvnNm", sido));
+        return get(heatUrl, safetyHeatKey, Map.of("returnType", "json", "pageNo", String.valueOf(page), "numOfRows", String.valueOf(rows)));
     }
 
-    /** 16. 한파쉼터 (인천만) */
+    /** 16. 한파쉼터 (전국) */
     public Fetched coldShelters(int page, int rows) {
-        return get(coldUrl, Map.of("pageNo", String.valueOf(page), "numOfRows", String.valueOf(rows), "type", "json", "ctprvnNm", sido));
+        return get(coldUrl, safetyColdKey, Map.of("returnType", "json", "pageNo", String.valueOf(page), "numOfRows", String.valueOf(rows)));
     }
 
     /** 17. 기상특보. stnId 109 = 수도권(인천 포함) */
     public Fetched weatherWarnings() {
-        return get(kmaUrl, Map.of("pageNo", "1", "numOfRows", "50", "dataType", "JSON", "stnId", kmaStnId));
+        return get(kmaUrl, serviceKey, Map.of("pageNo", "1", "numOfRows", "50", "dataType", "JSON", "stnId", kmaStnId));
     }
 
     /** 18. 에어코리아 측정소별 실시간. pm10Grade·pm25Grade: 1 좋음 2 보통 3 나쁨 4 매우나쁨 */
     public Fetched airQuality(String stationName) {
-        return get(airUrl, Map.of("stationName", stationName, "dataTerm", "DAILY", "pageNo", "1", "numOfRows", "1", "returnType", "json", "ver", "1.3"));
+        return get(airUrl, serviceKey, Map.of("stationName", stationName, "dataTerm", "DAILY", "pageNo", "1", "numOfRows", "1", "returnType", "json", "ver", "1.3"));
     }
 
     /** 19. 특일 정보: 그 달의 공휴일 날짜 */
     public Set<LocalDate> holidays(int year, int month) {
-        Fetched fetched = get(holidayUrl, Map.of("solYear", String.valueOf(year), "solMonth", String.format("%02d", month), "_type", "json", "numOfRows", "50"));
+        Fetched fetched = get(holidayUrl, serviceKey, Map.of("solYear", String.valueOf(year), "solMonth", String.format("%02d", month), "_type", "json", "numOfRows", "50"));
         Set<LocalDate> days = new HashSet<>();
         for (Map<String, Object> item : fetched.items()) {
             Object date = item.get("locdate");
@@ -107,12 +110,18 @@ public class PublicDataClient {
         return days;
     }
 
-    private Fetched get(String url, Map<String, String> params) {
-        if (!enabled()) {
-            throw new SourceException(ErrorCode.PUBLIC_DATA_UNAVAILABLE, "공공데이터포털 인증키가 설정되지 않았습니다 (sumteo.public-data.service-key)");
+    /** 로그에 남길 실패 이유. 우리 예외면 포털이 준 이유(detail)를, 아니면 예외 이름과 메시지를 돌려준다 */
+    public static String reasonOf(RuntimeException e) {
+        return e instanceof SourceException source && source.getDetail() != null ? source.getDetail() : e.toString();
+    }
+
+    /** @param rawKey 이 API 에 쓸 인증키 (포털 3종은 service-key, 쉼터 2종은 각자의 키) */
+    private Fetched get(String url, String rawKey, Map<String, String> params) {
+        if (rawKey == null || rawKey.isBlank()) {
+            throw new SourceException(ErrorCode.PUBLIC_DATA_UNAVAILABLE, "이 API 의 인증키가 설정되지 않았습니다 (.env 의 DATA_GO_KR_KEY · SAFETY_HEAT_KEY · SAFETY_COLD_KEY)");
         }
         // 포털이 주는 인증키는 두 가지다. 인코딩된 키(% 가 들어 있다)는 그대로 쓰고, 아닌 키(+ / = 가 들어 있다)는 여기서 주소용으로 바꾼다
-        String key = serviceKey.contains("%") ? serviceKey : URLEncoder.encode(serviceKey, StandardCharsets.UTF_8);
+        String key = rawKey.contains("%") ? rawKey : URLEncoder.encode(rawKey.trim(), StandardCharsets.UTF_8);
         StringBuilder address = new StringBuilder(url).append(url.contains("?") ? "&" : "?").append("serviceKey=").append(key);
         params.forEach((k, v) -> address.append('&').append(k).append('=').append(URLEncoder.encode(v, StandardCharsets.UTF_8)));
         try {
@@ -137,7 +146,8 @@ public class PublicDataClient {
     /**
      * 공공데이터포털은 인증키 오류 · 호출 한도 초과 같은 실패도 HTTP 200 으로 돌려준다. 본문을 보고 실패를 가려낸다.
      *   - XML 로 온 응답 (JSON 을 달라고 했는데 XML 이면 오류 안내문이다. 예: SERVICE_KEY_IS_NOT_REGISTERED_ERROR)
-     *   - JSON 의 response.header.resultCode 가 정상(00) · 자료 없음(03)이 아닌 응답
+     *   - JSON 의 결과 코드(resultCode)가 정상(00) · 자료 없음(03)이 아닌 응답.
+     *     결과 코드는 포털은 response.header 에, 재난안전데이터공유플랫폼은 맨 위 header 에 들어 있다
      * @return 실패 이유. 정상이면 null
      */
     String failureOf(String body) {
@@ -148,7 +158,8 @@ public class PublicDataClient {
             return "포털 오류 응답: " + reason;
         }
         try {
-            JsonNode header = objectMapper.readTree(text).path("response").path("header");
+            JsonNode root = objectMapper.readTree(text);
+            JsonNode header = root.has("response") ? root.path("response").path("header") : root.path("header");
             String code = header.path("resultCode").asText("00");   // 결과 코드 칸이 없는 데이터셋은 정상으로 본다
             return OK_CODES.contains(code) ? null : "포털 결과 코드 " + code + " " + header.path("resultMsg").asText("");
         } catch (Exception e) {

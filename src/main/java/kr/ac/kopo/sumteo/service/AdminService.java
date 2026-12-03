@@ -10,10 +10,15 @@ import kr.ac.kopo.sumteo.constant.LinkStatus;
 import kr.ac.kopo.sumteo.constant.LlmUseCase;
 import kr.ac.kopo.sumteo.constant.NotificationType;
 import kr.ac.kopo.sumteo.constant.RiskStatus;
+import kr.ac.kopo.sumteo.constant.Role;
 import kr.ac.kopo.sumteo.constant.ShelterType;
 import kr.ac.kopo.sumteo.domain.AppUser;
 import kr.ac.kopo.sumteo.domain.LlmExecution;
 import kr.ac.kopo.sumteo.dto.admin.CaseStatResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.FindOneUserDetailResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.FindAllUserResponseDto;
+import kr.ac.kopo.sumteo.dto.admin.UpdateUserProfileRequestDto;
+import kr.ac.kopo.sumteo.dto.user.FindOneUsersResponseDto;
 import kr.ac.kopo.sumteo.dto.admin.DeliveryStatResponseDto;
 import kr.ac.kopo.sumteo.dto.admin.FindAllLlmExecutionResponseDto;
 import kr.ac.kopo.sumteo.dto.admin.FindDashboardResponseDto;
@@ -26,6 +31,7 @@ import kr.ac.kopo.sumteo.dto.admin.ShelterStatResponseDto;
 import kr.ac.kopo.sumteo.dto.guidance.FindAllGuidanceCaseResponseDto;
 import kr.ac.kopo.sumteo.error.ErrorCode;
 import kr.ac.kopo.sumteo.error.exception.LlmException;
+import kr.ac.kopo.sumteo.error.exception.UserException;
 import kr.ac.kopo.sumteo.repository.AppUserRepository;
 import kr.ac.kopo.sumteo.repository.CareLinkRepository;
 import kr.ac.kopo.sumteo.repository.GuidanceCaseRepository;
@@ -43,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 
 /** 관리자 콘솔: 요약 지표(F13) · LLM 기록 검토(#16) (API 명세서 44~46번) */
 @Service
@@ -63,6 +70,40 @@ public class AdminService {
 
     @Value("${sumteo.demo.mode}")
     private boolean demoMode;
+
+    public FindAllUserResponseDto findUsers(String query, Role role, int page) {
+        final int pageSize = 20;
+        String term = query.strip();
+        if (page < 0 || page > Integer.MAX_VALUE / pageSize || term.length() > 50) {
+            throw new UserException(ErrorCode.INVALID_REQUEST);
+        }
+        var users = appUserRepository.searchAccounts(role, term, PageRequest.of(page, pageSize));
+        return new FindAllUserResponseDto(users.map(FindAllUserResponseDto.Row::new).getContent(),
+                users.getTotalElements(), page, users.getTotalPages());
+    }
+
+    public FindOneUserDetailResponseDto findUserDetail(Long userId, Long currentUserId) {
+        AppUser user = appUserRepository.findById(userId)
+                .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
+        var links = careLinkRepository.findAllByGuardian(userId).stream().map(FindOneUserDetailResponseDto.FamilyLink::new).toList();
+        return new FindOneUserDetailResponseDto(new FindOneUsersResponseDto(user), links, userId.equals(currentUserId));
+    }
+
+    @Transactional
+    public FindOneUsersResponseDto updateUserProfile(Long userId, UpdateUserProfileRequestDto request) {
+        AppUser user = appUserRepository.findForProfileUpdate(userId)
+                .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
+        String name = request.displayName().strip();
+        String phone = request.phone() == null || request.phone().isBlank() ? null : request.phone().strip();
+        if (!name.equals(user.getDisplayName()) || !Objects.equals(phone, user.getPhone())) {
+            if (!Objects.equals(request.previousDisplayName(), user.getDisplayName())
+                    || !Objects.equals(request.previousPhone(), user.getPhone())) {
+                throw new UserException(ErrorCode.USER_PROFILE_CHANGED);
+            }
+            user.updateProfile(name, phone);
+        }
+        return new FindOneUsersResponseDto(user);
+    }
 
     /** 44. 대시보드: 정상·제외 건수, 발송 성공률, 열람률, 2차 알림 건수 (기획안 F13) */
     public FindDashboardResponseDto findDashboard() {

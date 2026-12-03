@@ -94,6 +94,27 @@ public class SourceRecordService {
         dict("sat_hours", "토요일운영시간");
         dict("sun_hours", "일요일운영시간");
         dict("holiday_hours", "공휴일운영시간", "휴일운영시간");
+        // 재난안전데이터공유플랫폼의 영문 약어 열 이름 (무더위쉼터 DSSP-IF-10942 · 한파쉼터 DSSP-IF-10804)
+        dict("source_key", "rstrfcltyno", "rearefcltno");
+        dict("shelter_name", "rstrnm", "rearenm");
+        dict("address", "rndtladres", "dtladres", "ronadaddr", "daddr");
+        dict("longitude", "lot");
+        dict("facility_type", "fcltyty", "fclttype");
+        dict("weekday_open", "wkdayoperbegintime");
+        dict("weekday_close", "wkdayoperendtime");
+        dict("capacity", "utztnpsbltytnop");
+        dict("remark", "rmrk");
+        dict("weekday_open", "wkdyoperbgnghr");
+        dict("weekday_close", "wkdyoperendhr");
+        dict("sat_open", "stdyoperbgnghr");
+        dict("sat_close", "stdyoperendhr");
+        dict("sun_open", "sndyoperbgnghr");
+        dict("sun_close", "sndyoperendhr");
+        dict("holiday_open", "lhldyoperbgnghr");
+        dict("holiday_close", "lhldyoperendhr");
+        dict("ignore", "mdfcnhr", "inpthr", "yr", "modftime", "creattime");
+        dict("ignore", "wkendhdayoperbegintime", "wkendhdayoperendtime", "chckmatternightopnat", "chckmatterwkendhdayopnat", "chckmatterstayngpsblat",
+                "ar", "colrholdarcndtn", "colrholdelefn", "xcord", "ycord", "arcd", "mngdptcd", "fcltysclas", "dtstart", "dtend", "creatde", "updtde");
         dict("ignore", "데이터기준일자", "제공기관코드", "제공기관명", "referencedate", "insttcode", "insttnm", "전화번호", "phonenumber", "관리기관명", "관리기관전화번호");
     }
 

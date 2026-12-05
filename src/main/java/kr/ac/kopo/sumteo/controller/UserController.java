@@ -27,7 +27,7 @@ public class UserController {
     @Operation(summary = "회원가입", description = "보호자(GUARDIAN)로 가입합니다. **인증 불필요**")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { userId }"),
-            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (아이디 형식, 비밀번호 8자 미만·대문자나 특수문자 없음·전화번호 포함, 이름에 숫자·기호, 전화번호 형식)"),
+            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (아이디 형식, 비밀번호 8자 미만·대문자나 특수문자 없음·전화번호 포함, 이름에 숫자·기호·한영 혼용, 전화번호 없음·형식)"),
             @ApiResponse(responseCode = "409", description = "DUPLICATED_LOGIN_ID")
     })
     @SecurityRequirements

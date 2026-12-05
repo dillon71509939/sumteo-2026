@@ -90,67 +90,129 @@ function watch(load, drawn) {
 const SIGNUP_RULE = {
   id: /^[A-Za-z0-9_]{4,20}$/,
   pwdMark: /[A-Z!-\/:-@\[-`{-~]/,                        // 영문 대문자나 특수문자 하나 이상
-  name: /^[가-힣A-Za-z]+( [가-힣A-Za-z]+)*$/,             // 한글·영문만 (숫자·기호 불가)
+  nameKo: /^[가-힣]{2,10}$/,                              // 한글만 2~10자
+  nameEn: /^(?=.{2,20}$)[A-Za-z]+( [A-Za-z]+)*$/,         // 영문만 2~20자 (낱말 사이 빈칸 하나)
   phone: /^01[016789]-?\d{3,4}-?\d{4}$/,
 };
-/** 가입 값이 규칙에 맞지 않으면 사유를, 맞으면 null 을 돌려준다 */
-function signupProblem(v, checkedId) {
-  if (!SIGNUP_RULE.id.test(v.userId)) return '아이디는 영문·숫자 4~20자입니다.';
-  if (checkedId !== v.userId) return '아이디 중복 확인을 해 주세요.';
-  if (v.pwd.length < 8) return '비밀번호는 8자 이상입니다.';
-  if (!SIGNUP_RULE.pwdMark.test(v.pwd)) return '비밀번호에는 영문 대문자나 특수문자가 하나 이상 있어야 합니다.';
-  const name = v.displayName.trim();
-  if (name.length < 2 || name.length > 20 || !SIGNUP_RULE.name.test(name)) return '이름은 한글·영문 2~20자로 적어 주세요. 숫자나 기호는 쓸 수 없습니다.';
-  if (v.phone && !SIGNUP_RULE.phone.test(v.phone)) return '휴대전화 번호 형식이 아닙니다. 예: 010-1234-5678';
-  const digits = v.phone.replace(/\D/g, '');
-  if (digits.length >= 8 && (v.pwd.includes(digits) || v.pwd.includes(digits.slice(-8)))) return '비밀번호에 전화번호를 넣을 수 없습니다.';
-  return null;
+/** 가입 화면의 칸 — 이 순서로 검사하고, 문제가 있는 첫 칸으로 데려간다 */
+const SIGNUP_FIELDS = ['userId', 'displayName', 'phone', 'pwd', 'pwd2', 'agree'];
+/** 칸 하나를 검사한다. 문제가 있으면 사유를, 없으면 '' 를 돌려준다 */
+function signupProblem(name, v, checkedId) {
+  if (name === 'userId') {
+    if (!SIGNUP_RULE.id.test(v.userId)) return '아이디는 영문·숫자 4~20자입니다.';
+    return checkedId === v.userId ? '' : '아이디 중복 확인을 해 주세요.';
+  }
+  if (name === 'displayName') {
+    const text = v.displayName.trim();
+    if (!text) return '이름을 적어 주세요.';
+    return SIGNUP_RULE.nameKo.test(text) || SIGNUP_RULE.nameEn.test(text) ? ''
+      : '이름은 한글 2~10자 또는 영문 2~20자로 적어 주세요. 한글과 영문을 섞거나 숫자·기호를 넣을 수 없습니다.';
+  }
+  if (name === 'phone') {
+    if (!v.phone) return '휴대전화 번호를 적어 주세요.';
+    return SIGNUP_RULE.phone.test(v.phone) ? '' : '휴대전화 번호 형식이 아닙니다. 예: 010-1234-5678';
+  }
+  if (name === 'pwd') {
+    if (v.pwd.length < 8) return '비밀번호는 8자 이상입니다.';
+    if (!SIGNUP_RULE.pwdMark.test(v.pwd)) return '영문 대문자나 특수문자를 하나 이상 넣어 주세요.';
+    const digits = v.phone.replace(/\D/g, '');
+    return digits.length >= 8 && (v.pwd.includes(digits) || v.pwd.includes(digits.slice(-8))) ? '전화번호가 들어간 비밀번호는 쓸 수 없습니다.' : '';
+  }
+  if (name === 'pwd2') {
+    if (!v.pwd2) return '비밀번호를 한 번 더 적어 주세요.';
+    return v.pwd2 === v.pwd ? '' : '비밀번호가 서로 다릅니다.';
+  }
+  return v.agree ? '' : '개인정보 수집·이용에 동의해야 가입할 수 있습니다.';
 }
 
 function showLogin() {
   let mode = 'login';
   let checkedId = '';   // "중복 확인"을 통과한 아이디. 아이디 칸을 고치면 다시 확인해야 한다
+  let notes = {};       // 칸 이름 → 그 칸 아래 안내 글
+  const HINT = { userId: '영문·숫자 4~20자', pwd: '8자 이상, 영문 대문자나 특수문자를 하나 이상 넣어 주세요.' };
   const form = el('form', { class: 'card stack login-panel' });
+  const input = name => form.querySelector('[name="' + name + '"]');
+  /** 칸 아래 글을 바꾼다. kind: 'bad' 빨강 · 'ok' 초록 · 없으면 회색 안내 */
+  const say = (name, text, kind) => {
+    notes[name].textContent = text || HINT[name] || '';
+    notes[name].className = 'note' + (kind ? ' ' + kind : '');
+    if (input(name)) input(name).setAttribute('aria-invalid', String(kind === 'bad'));
+  };
+  /** 칸 하나를 검사해 결과를 그 칸 아래에 적는다. 문제 사유(없으면 '')를 돌려준다 */
+  const check = name => {
+    const problem = signupProblem(name, values(form), checkedId);
+    say(name, problem, problem ? 'bad' : '');
+    return problem;
+  };
+  const note = name => (notes[name] = el('p', { class: 'note' }, HINT[name] || ''));
+  /** 칸을 떠날 때 그 칸을 검사한다 (아직 아무것도 안 적은 칸은 건드리지 않는다) */
+  const onLeave = (node, name, also) => {
+    node.addEventListener('focusout', () => {
+      if (!input(name).value) return;
+      check(name);
+      (also || []).forEach(other => { if (input(other).value) check(other); });
+    });
+    return node;
+  };
+  const block = (...children) => el('div', { class: 'stack', style: 'gap:4px' }, ...children);
+
   const draw = () => {
     const signup = mode === 'signup';
-    checkedId = '';
+    checkedId = ''; notes = {};
+    form.noValidate = signup;   // 가입 화면은 아래 규칙으로 직접 검사해 칸마다 사유를 적는다
     const idInput = el('input', { name: 'userId', required: true, autocomplete: 'username', maxlength: 20 });
-    const idNote = el('p', { class: 'note' }, '영문·숫자 4~20자');
-    const say = (text, kind) => { idNote.textContent = text; idNote.className = 'note' + (kind ? ' ' + kind : ''); };
-    idInput.addEventListener('input', () => { checkedId = ''; say('영문·숫자 4~20자'); });
+    if (!signup) {
+      clear(form).append(
+        el('h1', {}, '로그인'),
+        el('p', { class: 'muted' }, '부모님 댁 지역에 폭염·한파·미세먼지 특보가 나면 부모님께는 문자로, 나에게는 알림으로 알려 드려요.'),
+        field('아이디', idInput),
+        field('비밀번호', passwordInput({ name: 'pwd', autocomplete: 'current-password', maxlength: 50 })),
+        el('button', { class: 'btn block' }, '로그인'),
+        el('button', { type: 'button', class: 'btn ghost block', onclick: () => { mode = 'signup'; draw(); } }, '처음이신가요? 회원가입'));
+      return;
+    }
+    idInput.addEventListener('input', () => { checkedId = ''; say('userId', ''); });
     const checkId = ev => run(ev.target, async () => {
       const userId = idInput.value.trim();
-      if (!SIGNUP_RULE.id.test(userId)) return say('아이디는 영문·숫자 4~20자입니다.', 'bad');
+      if (!SIGNUP_RULE.id.test(userId)) return say('userId', '아이디는 영문·숫자 4~20자입니다.', 'bad');
       const d = await api('GET', '/users/check-id?userId=' + encodeURIComponent(userId));
       checkedId = d.available ? userId : '';
-      say(d.available ? '사용할 수 있는 아이디입니다.' : '이미 사용 중인 아이디입니다.', d.available ? 'ok' : 'bad');
+      say('userId', d.available ? '사용할 수 있는 아이디입니다.' : '이미 사용 중인 아이디입니다.', d.available ? 'ok' : 'bad');
     });
-    // 조건에 따라 없는 조각은 걸러 낸다 (append 는 false 를 글자 "false" 로 찍는다)
-    clear(form).append(...[
-      el('h1', {}, signup ? '보호자 회원가입' : '로그인'),
+    const agree = el('input', { type: 'checkbox', name: 'agree' });
+    agree.addEventListener('change', () => check('agree'));
+    clear(form).append(
+      el('h1', {}, '보호자 회원가입'),
       el('p', { class: 'muted' }, '부모님 댁 지역에 폭염·한파·미세먼지 특보가 나면 부모님께는 문자로, 나에게는 알림으로 알려 드려요.'),
-      signup
-        ? el('div', { class: 'stack', style: 'gap:4px' },
-            field('아이디', el('span', { class: 'id-row' }, idInput, el('button', { type: 'button', class: 'btn ghost', onclick: checkId }, '중복 확인'))),
-            idNote)
-        : field('아이디', idInput),
-      field('비밀번호', passwordInput({ name: 'pwd', autocomplete: signup ? 'new-password' : 'current-password', maxlength: 50 })),
-      signup && el('p', { class: 'note' }, '8자 이상, 영문 대문자나 특수문자를 하나 이상 넣어 주세요. 전화번호는 넣을 수 없습니다.'),
-      signup && field('이름', el('input', { name: 'displayName', required: true, maxlength: 20, autocomplete: 'name', placeholder: '한글·영문 2~20자' })),
-      signup && field('내 전화번호 (선택)', phoneInput({ name: 'phone' })),
-      signup && el('p', { class: 'privacy' }, '입력하신 이름과 전화번호는 숨터의 안내와 알림에만 사용합니다. 비밀번호는 암호화해서 저장합니다.'),
-      el('button', { class: 'btn block' }, signup ? '가입하기' : '로그인'),
-      el('button', { type: 'button', class: 'btn ghost block', onclick: () => { mode = signup ? 'login' : 'signup'; draw(); } },
-        signup ? '이미 계정이 있어요' : '처음이신가요? 회원가입'),
-    ].filter(Boolean));
+      block(field('아이디', el('span', { class: 'id-row' }, idInput, el('button', { type: 'button', class: 'btn ghost', onclick: checkId }, '중복 확인'))), note('userId')),
+      block(onLeave(field('이름', el('input', { name: 'displayName', maxlength: 20, autocomplete: 'name', placeholder: '한글 또는 영문' })), 'displayName'), note('displayName')),
+      block(onLeave(field('휴대전화', phoneInput({ name: 'phone' })), 'phone', ['pwd']), note('phone')),
+      block(onLeave(field('비밀번호', passwordInput({ name: 'pwd', autocomplete: 'new-password', maxlength: 50 })), 'pwd', ['pwd2']), note('pwd')),
+      block(onLeave(field('비밀번호 확인', passwordInput({ name: 'pwd2', autocomplete: 'new-password', maxlength: 50 })), 'pwd2'), note('pwd2')),
+      el('section', { class: 'consent' },
+        el('h2', {}, '개인정보 수집·이용 동의'),
+        el('p', { class: 'small muted' }, '「개인정보 보호법」 제15조에 따라 아래 내용을 알려 드리고 동의를 받습니다.'),
+        el('dl', {},
+          el('dt', {}, '수집·이용 목적'), el('dd', {}, '회원 확인과 로그인, 부모님 댁 지역의 특보 안내·알림 전달'),
+          el('dt', {}, '수집하는 항목'), el('dd', {}, '아이디, 비밀번호(암호화해서 저장), 이름, 휴대전화 번호'),
+          el('dt', {}, '보유·이용 기간'), el('dd', {}, '서비스 운영을 마칠 때까지. 수업용 시연 서비스이며, 서비스를 내릴 때 모두 삭제합니다.'),
+          el('dt', {}, '동의를 거부할 권리'), el('dd', {}, '동의하지 않을 수 있습니다. 다만 동의하지 않으면 가입할 수 없습니다.')),
+        el('label', { class: 'check' }, agree, '[필수] 위 내용을 읽었고 개인정보 수집·이용에 동의합니다'),
+        note('agree')),
+      el('button', { class: 'btn block' }, '가입하기'),
+      el('button', { type: 'button', class: 'btn ghost block', onclick: () => { mode = 'login'; draw(); } }, '이미 계정이 있어요'));
   };
   form.addEventListener('submit', ev => {
     ev.preventDefault();
     const v = values(form);
     run(form.querySelector('button.btn.block'), async () => {
       if (mode === 'signup') {
-        const problem = signupProblem(v, checkedId);
-        if (problem) throw new Error(problem);
+        // 모든 칸을 검사해 칸마다 사유를 적고, 문제가 있는 첫 칸으로 데려간다. 하나라도 남아 있으면 가입 요청을 보내지 않는다
+        const failed = SIGNUP_FIELDS.filter(name => check(name));
+        if (failed.length) {
+          input(failed[0]).focus();
+          throw new Error(failed.length === 1 ? notes[failed[0]].textContent : '아직 채우지 않았거나 고쳐야 할 칸이 ' + failed.length + '곳 있습니다. 빨간 글씨를 확인해 주세요.');
+        }
         await api('POST', '/users', { userId: v.userId, pwd: v.pwd, displayName: v.displayName.trim(), phone: v.phone });
       }
       const d = await api('POST', '/auth/login', { userId: v.userId, pwd: v.pwd });

@@ -15,6 +15,7 @@ public final class SecurityPaths {
             "/auth/login",
             "/auth/refresh",
             "/users",               // 회원가입(POST /users). "/users/me" 는 여기에 걸리지 않는다
+            "/users/check-id",      // 가입 화면의 아이디 중복 확인
             "/w/**",                // 부모님 문자 링크: 로그인이 없고 주소의 토큰이 신분증이다
             // 화면 파일(HTML·JS·CSS). 화면이 부르는 API 는 아래 목록에 없으므로 토큰이 필요하다
             "/", "/app", "/app/", "/app/index.html", "/admin", "/admin/", "/admin/index.html",

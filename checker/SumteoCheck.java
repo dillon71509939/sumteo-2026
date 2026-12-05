@@ -74,11 +74,11 @@ public class SumteoCheck {
         Res d = call("POST", "/auth/login", null, login("daughter", "guardian1234"));
         adminToken = text(a, "accessToken").orElse(null);
         daughterToken = text(d, "accessToken").orElse(null);
-        Res s1 = call("POST", "/users", null, signup("g1_" + TAG, "점검보호자1"));
-        Res s2 = call("POST", "/users", null, signup("g2_" + TAG, "점검보호자2"));
-        Res l1 = call("POST", "/auth/login", null, login("g1_" + TAG, "check1234"));
+        Res s1 = call("POST", "/users", null, signup("g1_" + TAG, "점검보호자가"));
+        Res s2 = call("POST", "/users", null, signup("g2_" + TAG, "점검보호자나"));
+        Res l1 = call("POST", "/auth/login", null, login("g1_" + TAG, "Check1234!"));
         g1Token = text(l1, "accessToken").orElse(null);
-        g2Token = text(call("POST", "/auth/login", null, login("g2_" + TAG, "check1234")), "accessToken").orElse(null);
+        g2Token = text(call("POST", "/auth/login", null, login("g2_" + TAG, "Check1234!")), "accessToken").orElse(null);
         if (!print) return;
 
         expect(a, 200, "\"role\":\"ADMIN\"", "관리자 로그인");
@@ -434,7 +434,7 @@ public class SumteoCheck {
     }
 
     static String signup(String userId, String name) {
-        return "{\"userId\":\"" + userId + "\",\"pwd\":\"check1234\",\"displayName\":\"" + name + "\",\"phone\":\"010-1234-5678\"}";
+        return "{\"userId\":\"" + userId + "\",\"pwd\":\"Check1234!\",\"displayName\":\"" + name + "\",\"phone\":\"010-1234-5678\"}";
     }
 
     static String elder(String name, String phone, long regionId, String lat, String lng, boolean consent) {

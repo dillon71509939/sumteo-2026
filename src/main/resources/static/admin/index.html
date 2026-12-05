@@ -80,7 +80,7 @@ function showLogin() {
   const form = el('form', { class: 'card stack login-panel' },
     el('h1', {}, '관리자 로그인'),
     el('label', { class: 'field' }, '아이디', el('input', { name: 'userId', required: true, autocomplete: 'username' })),
-    el('label', { class: 'field' }, '비밀번호', el('input', { name: 'pwd', type: 'password', required: true, autocomplete: 'current-password' })),
+    el('label', { class: 'field' }, '비밀번호', passwordInput({ name: 'pwd', autocomplete: 'current-password' })),
     el('button', { class: 'btn block' }, '로그인'));
   form.addEventListener('submit', ev => {
     ev.preventDefault();

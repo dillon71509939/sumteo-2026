@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "회원 (User)", description = "보호자 회원가입 · 내 정보 · 앱 알림 토큰 — API 명세서 4~6")
+@Tag(name = "회원 (User)", description = "보호자 회원가입 · 아이디 중복 확인 · 내 정보 · 앱 알림 토큰 — API 명세서 4~6 + 중복 확인(12/5 추가)")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/users")
@@ -27,13 +27,24 @@ public class UserController {
     @Operation(summary = "회원가입", description = "보호자(GUARDIAN)로 가입합니다. **인증 불필요**")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { userId }"),
-            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (아이디 형식, 비밀번호 8자 미만 등)"),
+            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (아이디 형식, 비밀번호 8자 미만·대문자나 특수문자 없음·전화번호 포함, 이름에 숫자·기호, 전화번호 형식)"),
             @ApiResponse(responseCode = "409", description = "DUPLICATED_LOGIN_ID")
     })
     @SecurityRequirements
     @PostMapping
     public ResponseEntity<?> signup(@Valid @RequestBody SignupRequestDto request) {
         return ResponseUtil.SUCCESS(userService.signup(request));
+    }
+
+    @Operation(summary = "아이디 중복 확인", description = "가입 화면에서 아이디를 쓸 수 있는지 미리 확인합니다. **인증 불필요**")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { userId, available }"),
+            @ApiResponse(responseCode = "400", description = "INVALID_REQUEST (아이디 형식)")
+    })
+    @SecurityRequirements
+    @GetMapping("/check-id")
+    public ResponseEntity<?> checkLoginId(@RequestParam String userId) {
+        return ResponseUtil.SUCCESS(userService.checkLoginId(userId));
     }
 
     @Operation(summary = "내 정보", description = "토큰의 userId 로 내 정보를 조회합니다.")

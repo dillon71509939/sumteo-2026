@@ -75,6 +75,40 @@ function el(tag, attrs, ...children) {
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
 
+/** 비밀번호 칸 + "보기" 버튼. 누르면 입력한 글자가 보이고, 다시 누르면 가려진다. */
+function passwordInput(attrs) {
+  const input = el('input', Object.assign({ type: 'password', required: true }, attrs));
+  const toggle = el('button', { type: 'button', class: 'pw-toggle', 'aria-label': '비밀번호 보기', 'aria-pressed': 'false' }, '보기');
+  toggle.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggle.textContent = show ? '숨기기' : '보기';
+    toggle.setAttribute('aria-pressed', String(show));
+  });
+  return el('span', { class: 'pw-box' }, input, toggle);
+}
+
+/**
+ * 숫자만 남겨 010-1234-5678 모양으로 만든다. 11자리를 넘는 숫자는 버린다.
+ * @param done 입력을 마쳤는가 — 10자리 번호(011-123-4567)는 마친 뒤에만 3-3-4 로 나눈다 (치는 도중에 모양이 바뀌지 않게)
+ */
+function formatPhone(text, done) {
+  const d = String(text || '').replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 3) return d;
+  if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
+  if (done && d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+  return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+}
+
+/** 휴대전화 칸. 숫자만 쳐도 - 가 붙고, 010-0000-0000 길이를 넘겨 칠 수 없다. */
+function phoneInput(attrs) {
+  const input = el('input', Object.assign({ inputmode: 'tel', autocomplete: 'tel', maxlength: 13, placeholder: '010-0000-0000' }, attrs));
+  const fix = done => { const v = formatPhone(input.value, done); if (v !== input.value) input.value = v; };
+  input.addEventListener('input', () => fix(false));
+  input.addEventListener('blur', () => fix(true));
+  return input;
+}
+
 let toastTimer;
 function toast(message, isError) {
   let t = document.getElementById('toast');

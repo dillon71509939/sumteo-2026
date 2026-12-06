@@ -90,7 +90,7 @@ function draw() {
     s.conditional
       ? el('p', { class: 'until' }, '회원이 아니면 이용이 어려울 수 있어요' + (s.closesAt ? ' · 오늘 ' + hm(s.closesAt) + '까지' : ' · 여는 시간은 확인되지 않았어요'))
       : el('p', { class: 'until' }, s.closesAt ? '오늘 ' + hm(s.closesAt) + '까지 열어요' : '열려 있어요'),
-    el('p', {}, '걸어서 약 ' + walkMinutes(s.distanceM) + '분 (' + s.distanceM + 'm)'),
+    el('p', {}, walkText(s)),
     s.address ? el('p', { class: 'muted' }, s.address) : null,
     el('div', { class: 'row' }, routeButton(s),
       s.address ? el('button', { class: 'btn ghost', onclick: () => copyAddress(s.address) }, '주소 복사') : null)));

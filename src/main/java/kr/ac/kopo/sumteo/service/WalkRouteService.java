@@ -1,0 +1,115 @@
+package kr.ac.kopo.sumteo.service;
+
+import kr.ac.kopo.sumteo.client.KakaoRouteClient;
+import kr.ac.kopo.sumteo.constant.DecisionCode;
+import kr.ac.kopo.sumteo.dto.recommendation.CandidateResponseDto;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 추천된 쉼터까지 "걸어서 몇 분"을 실제 길 기준으로 채운다 (카카오 도보 경로 API).
+ *
+ * 시간은 두 가지를 계산해 더 긴 쪽(보수적인 값)을 쓴다.
+ *   ① 카카오가 계산한 시간            ② 카카오가 준 길 거리 ÷ 어르신 걸음(분속 48m = 초속 0.8m)
+ * 못 받으면(키 없음 · 실패 · 하루 한도) 아무것도 채우지 않는다 → 화면이 직선거리로 어림한 값을 보여 준다.
+ *
+ * ★ 이 클래스에는 @Transactional 이 없다. 바깥 서버를 부르는 동안 DB 연결을 잡고 있지 않으려고,
+ *   컨트롤러가 서비스(트랜잭션)에서 응답을 받은 "다음에" fill() 을 부른다. DB 는 읽지 않는다.
+ *
+ * 출발 좌표: recommendation_run 에는 소수 3자리로 줄인 좌표만 남기므로(규칙 9), 추천을 돌린 순간의 정확한 좌표를
+ *   메모리에만 잠깐 기억한다(remember). 서버를 다시 켜면 사라지고, 그때는 어림값으로 돌아간다. 좌표를 DB 나 로그에 더 남기지 않는다.
+ * 하루 한도: 카카오 무료 한도가 하루 1,000건이라 daily-limit(기본 900)까지만 부른다. 같은 추천 · 같은 쉼터는 한 번만 부른다(캐시).
+ */
+@Service
+@RequiredArgsConstructor
+public class WalkRouteService {
+
+    private static final int ELDER_M_PER_MIN = 48;
+    private static final int KEEP = 2000;
+
+    private record Walk(int distanceM, int minutes) {
+    }
+
+    private final KakaoRouteClient kakaoRouteClient;
+
+    @Value("${sumteo.kakao.walk-daily-limit}")
+    private int dailyLimit;
+
+    private final Map<Long, double[]> starts = Collections.synchronizedMap(lru());      // 추천 번호 → 출발 [위도, 경도]
+    private final Map<String, Walk> walks = Collections.synchronizedMap(lru());         // "추천 번호:쉼터 번호" → 결과
+    private LocalDate countedDay = LocalDate.now();
+    private int calledToday = 0;
+
+    private static <K, V> Map<K, V> lru() {
+        return new LinkedHashMap<>(256, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > KEEP;
+            }
+        };
+    }
+
+    /** 추천을 돌린 순간의 출발 좌표를 기억해 둔다 (RecommendationService.run 이 부른다) */
+    public void remember(Long runId, double lat, double lng) {
+        if (kakaoRouteClient.enabled()) {
+            starts.put(runId, new double[]{lat, lng});
+        }
+    }
+
+    /** 추천된 곳(SELECTED)에 길 거리 · 걸어서 몇 분을 채운다. 채우지 못한 곳은 그대로 둔다 */
+    public <T extends List<CandidateResponseDto>> T fill(T candidates) {
+        if (!kakaoRouteClient.enabled()) {
+            return candidates;
+        }
+        for (CandidateResponseDto c : candidates) {
+            if (c.getDecisionCode() != DecisionCode.SELECTED || c.getRunId() == null) {
+                continue;
+            }
+            String key = c.getRunId() + ":" + c.getShelterId();
+            Walk walk = walks.get(key);
+            if (walk == null) {
+                double[] start = starts.get(c.getRunId());
+                if (start == null || !allowOneMore()) {
+                    continue;
+                }
+                Optional<KakaoRouteClient.Route> route = kakaoRouteClient.walk(start[0], start[1],
+                        c.getLatitude().doubleValue(), c.getLongitude().doubleValue());
+                if (route.isEmpty()) {
+                    continue;
+                }
+                walk = conservative(route.get());
+                walks.put(key, walk);
+            }
+            c.applyWalk(walk.distanceM(), walk.minutes());
+        }
+        return candidates;
+    }
+
+    /** 카카오 시간과 어르신 걸음 시간 가운데 더 긴 쪽 (분, 올림). 최소 1분 */
+    private static Walk conservative(KakaoRouteClient.Route route) {
+        int byKakao = (int) Math.ceil(route.seconds() / 60.0);
+        int byElder = (int) Math.ceil(route.distanceM() / (double) ELDER_M_PER_MIN);
+        return new Walk(route.distanceM(), Math.max(1, Math.max(byKakao, byElder)));
+    }
+
+    private synchronized boolean allowOneMore() {
+        LocalDate today = LocalDate.now();
+        if (!today.equals(countedDay)) {
+            countedDay = today;
+            calledToday = 0;
+        }
+        if (calledToday >= dailyLimit) {
+            return false;
+        }
+        calledToday++;
+        return true;
+    }
+}

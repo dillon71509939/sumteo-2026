@@ -11,6 +11,7 @@ import java.time.LocalTime;
 /**
  * 후보 쉼터 한 곳의 판정 결과 (앱 미리보기 · 안내 상세 · 부모님 지도가 모두 이 모양을 쓴다).
  * 추천된 곳(SELECTED)에만 rankNo(1~3)와 closesAt(오늘 마감 시각)이 들어 있다.
+ * walkDistanceM · walkMinutes = 실제 길 기준 거리와 걸어서 몇 분(카카오 도보 경로). 못 받았으면 null → 화면이 직선거리로 어림한다.
  * conditional = 회원제(경로당)라 "회원이 아니면 이용이 어려울 수 있다"는 말과 함께 안내하는 곳. 이때 closesAt 은 운영시간을 모르면 null.
  */
 @Getter
@@ -29,6 +30,9 @@ public class CandidateResponseDto {
     private final HoursStatus hoursStatus;
     private final LocalTime closesAt;
     private final boolean conditional;
+    private final Long runId;
+    private Integer walkDistanceM;
+    private Integer walkMinutes;
 
     public CandidateResponseDto(CandidateEvaluation evaluation, LocalTime closesAt) {
         Shelter shelter = evaluation.getShelter();
@@ -46,5 +50,12 @@ public class CandidateResponseDto {
         this.hoursStatus = shelter.getHoursStatus();
         this.closesAt = closesAt;
         this.conditional = this.decisionCode == DecisionCode.SELECTED && this.reasonCodes != null;
+        this.runId = evaluation.getRunId();
+    }
+
+    /** WalkRouteService 가 길 거리 · 시간을 받았을 때 채운다 */
+    public void applyWalk(int distanceM, int minutes) {
+        this.walkDistanceM = distanceM;
+        this.walkMinutes = minutes;
     }
 }

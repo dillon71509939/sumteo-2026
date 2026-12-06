@@ -258,6 +258,14 @@ async function openMap(container, center, zoom, options) {
 /** 걸어서 몇 분: 직선거리 × 1.3(길은 돌아간다) ÷ 분속 48m(어르신 걸음, 초속 0.8m). 360m → 약 10분. 어림값이다 */
 const walkMinutes = meters => Math.max(1, Math.ceil(meters * 1.3 / 48));
 
+/**
+ * 쉼터 한 곳의 "걸어서 약 N분 · 거리". 서버가 실제 길 기준 값(walkMinutes · walkDistanceM, 카카오 도보 경로)을 줬으면 그것을,
+ * 못 받았으면(키 없음 · 실패 · 하루 한도) 직선거리로 어림한 값을 쓴다.
+ */
+const walkText = s => s.walkMinutes
+  ? '걸어서 약 ' + s.walkMinutes + '분 · 길 따라 ' + s.walkDistanceM + 'm'
+  : '걸어서 약 ' + walkMinutes(s.distanceM) + '분 · 직선 ' + s.distanceM + 'm';
+
 /** 카카오맵 길찾기 주소 — 도착지만 넣는다. 출발지는 카카오맵이 그 휴대폰의 현재 위치로 잡는다 (집 좌표를 주소에 싣지 않는다) */
 const routeLink = s => 'https://map.kakao.com/link/to/' + encodeURIComponent(String(s.shelterName).replace(/[,\/]/g, ' ')) + ',' + s.latitude + ',' + s.longitude;
 const routeButton = s => el('a', { class: 'btn ghost', href: routeLink(s), target: '_blank', rel: 'noopener' }, '길찾기 (카카오맵)');

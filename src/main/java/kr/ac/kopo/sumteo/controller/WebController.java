@@ -6,8 +6,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
+import kr.ac.kopo.sumteo.dto.web.FindWebMapResponseDto;
 import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationRequestDto;
+import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationResponseDto;
 import kr.ac.kopo.sumteo.error.exception.BaseAppException;
+import kr.ac.kopo.sumteo.service.WalkRouteService;
 import kr.ac.kopo.sumteo.service.WebGuidanceService;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +32,7 @@ public class WebController {
     private static final MediaType HTML = new MediaType("text", "html", StandardCharsets.UTF_8);
 
     private final WebGuidanceService webGuidanceService;
+    private final WalkRouteService walkRouteService;
 
     /**
      * 이 메서드만 JSON 이 아니라 화면(HTML)을 돌려준다 — 부모님이 문자의 링크를 눌렀을 때 브라우저가 여는 주소라서.
@@ -57,7 +61,9 @@ public class WebController {
     })
     @GetMapping("/{token}/map")
     public ResponseEntity<?> findMap(@PathVariable String token) {
-        return ResponseUtil.SUCCESS(webGuidanceService.findMap(token));
+        FindWebMapResponseDto response = webGuidanceService.findMap(token);
+        walkRouteService.fill(response.getShelters());   // 실제 길 기준 "걸어서 몇 분"
+        return ResponseUtil.SUCCESS(response);
     }
 
     @Operation(summary = "현재 위치로 다시 찾기", description = "지금 서 있는 곳 기준으로 쉼터를 다시 고릅니다.")
@@ -69,6 +75,8 @@ public class WebController {
     })
     @PostMapping("/{token}/location")
     public ResponseEntity<?> updateLocation(@PathVariable String token, @Valid @RequestBody UpdateWebLocationRequestDto request) {
-        return ResponseUtil.SUCCESS(webGuidanceService.updateLocation(token, request));
+        UpdateWebLocationResponseDto response = webGuidanceService.updateLocation(token, request);
+        walkRouteService.fill(response.shelters());
+        return ResponseUtil.SUCCESS(response);
     }
 }

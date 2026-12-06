@@ -6,8 +6,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import kr.ac.kopo.sumteo.dto.recommendation.CreateRecommendationRequestDto;
+import kr.ac.kopo.sumteo.dto.recommendation.CreateRecommendationResponseDto;
+import kr.ac.kopo.sumteo.dto.recommendation.FindOneRecommendationResponseDto;
 import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
 import kr.ac.kopo.sumteo.service.RecommendationService;
+import kr.ac.kopo.sumteo.service.WalkRouteService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 public class RecommendationController {
 
     private final RecommendationService recommendationService;
+    private final WalkRouteService walkRouteService;
 
     @Operation(summary = "쉼터 추천 미리보기", description = "지금 시각 기준으로 추천을 돌려 봅니다. 좌표를 비우면 등록된 집 위치를 씁니다.")
     @ApiResponses({
@@ -32,7 +36,9 @@ public class RecommendationController {
     @PostMapping
     public ResponseEntity<?> addRecommendation(@AuthenticationPrincipal JwtPrincipal loginUser,
                                                @Valid @RequestBody CreateRecommendationRequestDto request) {
-        return ResponseUtil.SUCCESS(recommendationService.save(loginUser, request));
+        CreateRecommendationResponseDto response = recommendationService.save(loginUser, request);
+        walkRouteService.fill(response.candidates());   // 실제 길 기준 "걸어서 몇 분" — 트랜잭션이 끝난 뒤에 바깥 API 를 부른다
+        return ResponseUtil.SUCCESS(response);
     }
 
     @Operation(summary = "추천 결과 조회", description = "추천 1회의 후보 전부 — 추천된 곳과, 빠진 곳의 이유")
@@ -43,6 +49,8 @@ public class RecommendationController {
     })
     @GetMapping("/{runId}")
     public ResponseEntity<?> findOne(@AuthenticationPrincipal JwtPrincipal loginUser, @PathVariable Long runId) {
-        return ResponseUtil.SUCCESS(recommendationService.findOne(loginUser, runId));
+        FindOneRecommendationResponseDto response = recommendationService.findOne(loginUser, runId);
+        walkRouteService.fill(response.getCandidates());
+        return ResponseUtil.SUCCESS(response);
     }
 }

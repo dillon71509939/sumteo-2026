@@ -94,6 +94,7 @@ public class RecommendationService {
     private final GuidanceCaseRepository guidanceCaseRepository;
     private final ShelterScheduleService shelterScheduleService;
     private final CareLinkService careLinkService;
+    private final WalkRouteService walkRouteService;
 
     @Value("${sumteo.recommend.radius-m}")
     private int radiusM;
@@ -165,6 +166,7 @@ public class RecommendationService {
                 .evaluatedAt(LocalDateTime.now())
                 .build();
         recommendationRunRepository.save(run);
+        walkRouteService.remember(run.getRunId(), lat, lng);   // 걸어서 몇 분(실제 길)을 계산할 출발 좌표 — 메모리에만 잠깐
 
         List<Selected> selected = new ArrayList<>();
         int rank = 0;

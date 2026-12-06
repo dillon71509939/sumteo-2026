@@ -448,7 +448,7 @@ async function showElder(elderId) {
   }) }, label('shelterType', type) + ' 찾아보기');
   view.append(el('section', { class: 'card stack' },
     el('h2', {}, '지금 가실 수 있는 쉼터'),
-    el('p', { class: 'muted small' }, '집에서 걸어서 10분(360m) 안, 지금 열려 있고, 누구나 들어갈 수 있는 곳을 가까운 순으로 3곳까지 고릅니다. 특보가 나면 이 결과가 부모님 문자에 들어가요.'),
+    el('p', { class: 'muted small' }, '집에서 걸어서 10분(360m) 안, 지금 열려 있고, 누구나 들어갈 수 있는 곳을 가까운 순으로 3곳까지 고릅니다. 그런 곳이 없으면 가까운 경로당을 "회원이 아니면 이용이 어려울 수 있어요"와 함께 알려 드려요. 특보가 나면 이 결과가 부모님 문자에 들어가요.'),
     e.registeredLat === null ? el('p', { style: 'color:var(--warn)' }, '집 위치를 먼저 저장해 주세요.') : el('div', { class: 'row' }, preview('HEAT'), preview('COLD')),
     result));
 
@@ -476,7 +476,7 @@ function shelterResult(d, center) {
     mapBox,
     selected.map(c => el('div', { class: 'card accent stack' },
       el('div', { class: 'row between' }, el('b', {}, c.rankNo + '. ' + c.shelterName),
-        el('span', { class: 'badge ' + (c.conditional ? 'warn' : 'good') }, '걸어서 약 ' + walkMinutes(c.distanceM) + '분 · ' + c.distanceM + 'm')),
+        el('span', { class: 'badge ' + (c.conditional ? 'warn' : 'good') }, walkText(c))),
       el('p', { class: 'muted small' }, (c.address || '') + (c.closesAt ? ' · ' + hm(c.closesAt) + '까지' : '')
         + (c.conditional ? ' · 회원제' + (c.closesAt ? '' : ' · 여는 시간 미확인') : '')),
       el('div', {}, routeButton(c)))),

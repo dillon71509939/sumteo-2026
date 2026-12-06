@@ -68,8 +68,14 @@ public class RecommendationService {
     /**
      * 추천된 쉼터 1곳 — 안내문에 넣을 사실(이름·거리·마감 시각).
      * conditional = 회원제라 조건부로 안내하는 곳 (closesAt 은 운영시간을 모르면 null)
+     * distanceM = 직선거리. 실제 길 기준 값을 받으면 MessageService 가 withWalk() 로 바꾼 사본을 쓴다 (walkMinutes 가 채워진 것 = 길 기준)
+     * lat · lng = 쉼터 좌표 (길 거리를 물을 때 도착지로 쓴다. 안내문에는 넣지 않는다)
      */
-    public record Selected(Long shelterId, String name, int distanceM, int rank, LocalTime closesAt, boolean conditional) {
+    public record Selected(Long shelterId, String name, int distanceM, int rank, LocalTime closesAt, boolean conditional,
+                           double lat, double lng, Integer walkMinutes) {
+        public Selected withWalk(int walkDistanceM, int minutes) {
+            return new Selected(shelterId, name, walkDistanceM, rank, closesAt, conditional, lat, lng, minutes);
+        }
     }
 
     /** 추천 1회의 결과 */
@@ -177,7 +183,8 @@ public class RecommendationService {
             if (decision == DecisionCode.SELECTED) {
                 if (rank < MAX_SELECTED) {
                     rankNo = ++rank;
-                    selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes(), reasons != null));
+                    selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes(), reasons != null,
+                            e.shelter().getLatitude().doubleValue(), e.shelter().getLongitude().doubleValue(), null));
                 } else {
                     decision = DecisionCode.EXCLUDED;
                     reasons = reasons == null ? ReasonCode.OVER_LIMIT.name() : reasons;   // 조건부로 올리려던 4번째부터는 원래 사유(MEMBER_ONLY)로 남긴다
@@ -270,7 +277,8 @@ public class RecommendationService {
     /** 저장된 추천에서 추천된 곳을 안내문용 값으로 (안내문 미리보기) */
     public List<Selected> selectedOf(RecommendationRun run) {
         return selectedCandidatesOf(run).stream()
-                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt(), c.isConditional()))
+                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt(), c.isConditional(),
+                        c.getLatitude().doubleValue(), c.getLongitude().doubleValue(), null))
                 .toList();
     }
 

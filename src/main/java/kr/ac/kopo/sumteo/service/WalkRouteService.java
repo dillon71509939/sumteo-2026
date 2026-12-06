@@ -35,7 +35,8 @@ public class WalkRouteService {
     private static final int ELDER_M_PER_MIN = 48;
     private static final int KEEP = 2000;
 
-    private record Walk(int distanceM, int minutes) {
+    /** 길 따라 거리(m) · 걸어서 몇 분(보수적인 값) */
+    public record Walk(int distanceM, int minutes) {
     }
 
     private final KakaoRouteClient kakaoRouteClient;
@@ -73,24 +74,35 @@ public class WalkRouteService {
             if (c.getDecisionCode() != DecisionCode.SELECTED || c.getRunId() == null) {
                 continue;
             }
-            String key = c.getRunId() + ":" + c.getShelterId();
-            Walk walk = walks.get(key);
-            if (walk == null) {
-                double[] start = starts.get(c.getRunId());
-                if (start == null || !allowOneMore()) {
-                    continue;
-                }
-                Optional<KakaoRouteClient.Route> route = kakaoRouteClient.walk(start[0], start[1],
-                        c.getLatitude().doubleValue(), c.getLongitude().doubleValue());
-                if (route.isEmpty()) {
-                    continue;
-                }
-                walk = conservative(route.get());
-                walks.put(key, walk);
-            }
-            c.applyWalk(walk.distanceM(), walk.minutes());
+            walkOf(c.getRunId(), c.getShelterId(), c.getLatitude().doubleValue(), c.getLongitude().doubleValue())
+                    .ifPresent(walk -> c.applyWalk(walk.distanceM(), walk.minutes()));
         }
         return candidates;
+    }
+
+    /**
+     * 추천 1회(runId)의 출발 위치에서 쉼터 1곳까지. 같은 추천 · 같은 쉼터는 한 번만 묻는다.
+     * 못 받으면(키 없음 · 출발 좌표를 잊음 · 실패 · 하루 한도) 빈 값 — 부르는 쪽은 직선거리로 돌아간다.
+     */
+    public Optional<Walk> walkOf(Long runId, Long shelterId, double shelterLat, double shelterLng) {
+        if (!kakaoRouteClient.enabled() || runId == null) {
+            return Optional.empty();
+        }
+        String key = runId + ":" + shelterId;
+        Walk walk = walks.get(key);
+        if (walk == null) {
+            double[] start = starts.get(runId);
+            if (start == null || !allowOneMore()) {
+                return Optional.empty();
+            }
+            Optional<KakaoRouteClient.Route> route = kakaoRouteClient.walk(start[0], start[1], shelterLat, shelterLng);
+            if (route.isEmpty()) {
+                return Optional.empty();
+            }
+            walk = conservative(route.get());
+            walks.put(key, walk);
+        }
+        return Optional.of(walk);
     }
 
     /** 카카오 시간과 어르신 걸음 시간 가운데 더 긴 쪽 (분, 올림). 최소 1분 */

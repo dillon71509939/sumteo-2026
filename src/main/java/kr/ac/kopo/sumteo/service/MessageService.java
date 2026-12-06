@@ -52,6 +52,7 @@ public class MessageService {
 
     private final LlmService llmService;
     private final GuidanceCaseService guidanceCaseService;
+    private final WalkRouteService walkRouteService;
 
     @Value("${sumteo.app-base-url}")
     private String appBaseUrl;
@@ -64,7 +65,8 @@ public class MessageService {
      * @param audience ELDER(부모님 문자) / GUARDIAN(자녀 알림)
      * @param type     FIRST(1차) / ESCALATION(30분 미열람 2차) / LIFTED(해제)
      */
-    public Message compose(Facts facts, RecipientType audience, NotificationType type) {
+    public Message compose(Facts input, RecipientType audience, NotificationType type) {
+        Facts facts = audience == RecipientType.GUARDIAN && type == NotificationType.FIRST ? withWalk(input) : input;
         RiskType riskType = facts.riskType();
         String risk = riskType.getKo() + " " + facts.severity().getKo();   // "폭염 경보", "미세먼지 나쁨"
         // 지도 링크는 부모님 문자에만 붙는다 (해제 문자에는 없다)
@@ -117,6 +119,31 @@ public class MessageService {
     }
 
     // ───────────── 기본 문장 (템플릿) ─────────────
+    /**
+     * 자녀 알림에 적는 "가장 가까운 쉼터까지 거리"를 실제 길 기준으로 바꾼다 (카카오 도보 경로, WalkRouteService).
+     * 받았으면 그 쉼터의 거리를 길 거리로 바꾸고 걸어서 몇 분을 채운 사본을 돌려준다 → 기본 문장도, LLM 에 주는 사실도, 검사도 같은 값을 쓴다.
+     * 못 받았으면 그대로(직선거리). compose() 는 트랜잭션 밖이라 여기서 바깥 API 를 불러도 DB 연결을 잡지 않는다.
+     */
+    private Facts withWalk(Facts facts) {
+        if (facts.selected().isEmpty()) {
+            return facts;
+        }
+        RecommendationService.Selected nearest = facts.selected().get(0);
+        return walkRouteService.walkOf(facts.runId(), nearest.shelterId(), nearest.lat(), nearest.lng())
+                .map(walk -> {
+                    List<RecommendationService.Selected> selected = new ArrayList<>(facts.selected());
+                    selected.set(0, nearest.withWalk(walk.distanceM(), walk.minutes()));
+                    return new Facts(facts.caseId(), facts.runId(), facts.riskType(), facts.severity(), facts.mode(),
+                            facts.regionName(), facts.elderLabel(), selected, facts.located(), facts.token());
+                })
+                .orElse(facts);
+    }
+
+    /** "약 302m" (직선) 또는 "걸어서 약 10분(길 따라 448m)" (길 기준을 받았을 때) */
+    private static String howFar(RecommendationService.Selected s) {
+        return s.walkMinutes() == null ? "약 " + s.distanceM() + "m" : "걸어서 약 " + s.walkMinutes() + "분(길 따라 " + s.distanceM() + "m)";
+    }
+
     private static String template(Facts facts, RecipientType audience, NotificationType type, String risk, String link) {
         RiskType riskType = facts.riskType();
         boolean shelterMode = facts.mode() == GuidanceMode.SHELTER;
@@ -167,10 +194,10 @@ public class MessageService {
             sb.append(" ").append(risk).append(TextUtil.josa(risk, "이에요", "예요")).append(".");        // "남동구 미세먼지 나쁨이에요."
         }
         if (shelterMode && nearest != null && nearest.conditional()) {
-            sb.append(" ").append(who).append(" 댁 가까이에는 누구나 갈 수 있는 쉼터가 없어요. 약 ").append(nearest.distanceM()).append("m인 ")
+            sb.append(" ").append(who).append(" 댁 가까이에는 누구나 갈 수 있는 쉼터가 없어요. ").append(howFar(nearest)).append("인 ")
                     .append(nearest.name()).append(TextUtil.josa(nearest.name(), "은", "는")).append(" 회원이 아니면 이용이 어려울 수 있어요.");
         } else if (shelterMode && nearest != null) {
-            sb.append(" ").append(who).append(" 댁에서 약 ").append(nearest.distanceM()).append("m인 ").append(nearest.name())
+            sb.append(" ").append(who).append(" 댁에서 ").append(howFar(nearest)).append("인 ").append(nearest.name())
                     .append(TextUtil.josa(nearest.name(), "이", "가")).append(" ").append(TextUtil.koTime(nearest.closesAt())).append("까지 열어요.");
         } else if (shelterMode && facts.located()) {
             sb.append(" ").append(who).append(" 댁 가까이에는 지금 열려 있는 쉼터를 찾지 못했어요.");

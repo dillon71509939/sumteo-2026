@@ -96,6 +96,11 @@ public class SumteoCheck {
         expect(s1, 200, "\"userId\":", "회원가입");
         expect(s2, 200, "\"userId\":", "회원가입 (두 번째 보호자)");
         expect(call("POST", "/users", null, signup("g1_" + TAG, "중복")), 409, "DUPLICATED_LOGIN_ID", "같은 아이디 → 409");
+        expect(call("GET", "/users/check-id?userId=daughter", null, null), 200, "\"available\":false", "아이디 중복 확인: 이미 있는 아이디");
+        expect(call("GET", "/users/check-id?userId=free_" + TAG, null, null), 200, "\"available\":true", "아이디 중복 확인: 쓸 수 있는 아이디");
+        expect(call("POST", "/users", null, signup("g1x" + TAG, "점검보호자다")), 409, "DUPLICATED_PHONE", "이미 가입된 전화번호 → 409");
+        expect(call("POST", "/users", null, "{\"userId\":\"p3_" + TAG + "\",\"pwd\":\"check1234\",\"displayName\":\"점검\",\"phone\":\"010-3" + TAG.substring(0, 3) + "-" + TAG.substring(3) + "3\"}"), 400, "대문자나 특수문자", "약한 비밀번호 → 400");
+        expect(call("POST", "/users", null, "{\"userId\":\"p4_" + TAG + "\",\"pwd\":\"Check1234!\",\"displayName\":\"박성준asd\",\"phone\":\"010-4" + TAG.substring(0, 3) + "-" + TAG.substring(3) + "4\"}"), 400, "섞어 쓰거나", "한글·영문을 섞은 이름 → 400");
         expect(call("POST", "/users", null, "{\"userId\":\"ab\",\"pwd\":\"123\",\"displayName\":\"\"}"), 400, "INVALID_REQUEST", "짧은 아이디·비밀번호 → 400 (@Valid)");
         expect(l1, 200, "\"role\":\"GUARDIAN\"", "가입한 계정으로 로그인");
         expect(call("PUT", "/users/me/push-token", g1Token, "{\"pushToken\":\"device-token-" + TAG + "\"}"), 200, "\"saved\":true", "앱 알림 토큰 저장");
@@ -109,7 +114,7 @@ public class SumteoCheck {
     static void stage2(boolean print) throws Exception {
         if (print) title(2, "부모님 · 보호자 연결  /elders · /care-links", "ElderService · CareLinkService · domain/ElderProfile · CareLink");
         // 남동구청 근처에 사시는 부모님 (시드 쉼터들이 걸어서 갈 거리에 있다)
-        Res created = call("POST", "/elders", g1Token, elder("점검어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314", true));
+        Res created = call("POST", "/elders", g1Token, elder("어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314", true));
         elderId = number(created, "elderId").orElse(-1L);
         // 두 번째 보호자: 연결 요청 → (승인 전 확인) → 관리자 승인. 4단계가 "보호자 2명"을 쓰므로 항상 만든다
         Res req = call("POST", "/care-links", g2Token, "{\"elderPhone\":\"" + ELDER_PHONE + "\",\"relationshipLabel\":\"자녀\"}");
@@ -120,15 +125,16 @@ public class SumteoCheck {
         if (!print) return;
 
         expect(created, 200, "\"careLinkId\":", "부모님 등록 (등록한 보호자는 바로 연결)");
-        expect(call("POST", "/elders", g1Token, elder("인천전체", "010-0000-0001", INCHEON, null, null, true)), 400, "INVALID_REGION", "지역이 군·구가 아님 → 400");
-        expect(call("POST", "/elders", g1Token, elder("위도만", "010-0000-0002", NAMDONG, "37.44", null, true)), 400, "INVALID_COORDINATE", "위도만 있고 경도 없음 → 400");
+        expect(call("POST", "/elders", g1Token, elder("어머니", "010-0000-0001", INCHEON, null, null, true)), 400, "INVALID_REGION", "지역이 군·구가 아님 → 400");
+        expect(call("POST", "/elders", g1Token, elder("어머니", "010-0000-0002", NAMDONG, "37.44", null, true)), 400, "INVALID_COORDINATE", "위도만 있고 경도 없음 → 400");
         expect(call("POST", "/elders", g1Token, "{\"displayName\":\"\",\"phone\":\"\"}"), 400, "INVALID_REQUEST", "빈 값 → 400 (@Valid)");
-        expect(call("POST", "/elders", g1Token, elder("번호오류", "0107777", NAMDONG, null, null, true)), 400, "휴대전화 번호 형식", "휴대전화 모양이 아닌 번호 → 400 (문자를 보낼 수 없는 번호는 받지 않는다)");
+        expect(call("POST", "/elders", g1Token, elder("어머니", "0107777", NAMDONG, null, null, true)), 400, "휴대전화 번호 형식", "휴대전화 모양이 아닌 번호 → 400 (문자를 보낼 수 없는 번호는 받지 않는다)");
+        expect(call("POST", "/elders", g1Token, elder("앵망", "010-0000-0003", NAMDONG, null, null, true)), 400, "호칭은 목록에서", "목록에 없는 호칭 → 400");
         expect(call("GET", "/elders/" + elderId, g1Token, null), 200, "\"guardianCount\":2", "부모님 상세 (보호자 2명)");
         expect(call("GET", "/elders/" + elderId, daughterToken, null), 403, "FORBIDDEN_ACCESS", "연결되지 않은 보호자가 조회 → 403");
-        expect(call("GET", "/elders/" + elderId, adminToken, null), 200, "점검어머니", "관리자는 조회 가능");
+        expect(call("GET", "/elders/" + elderId, adminToken, null), 200, "어머니", "관리자는 조회 가능");
         expect(call("GET", "/elders/999999", adminToken, null), 404, "NOT_FOUND_ELDER", "없는 부모님 → 404");
-        expect(call("PUT", "/elders/" + elderId, g1Token, elderUpdate("점검어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314")), 200, "\"regionChanged\":false", "정보 수정 (지역 그대로)");
+        expect(call("PUT", "/elders/" + elderId, g1Token, elderUpdate("어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314")), 200, "\"regionChanged\":false", "정보 수정 (지역 그대로)");
         expect(call("GET", "/care-links", g1Token, null), 200, "\"statusCode\":\"ACTIVE\"", "내 연결 목록");
 
         expect(req, 200, "WAITING_ADMIN", "추가 보호자 연결 요청 → 관리자 확인 대기");
@@ -189,6 +195,11 @@ public class SumteoCheck {
         expect(call("POST", "/sources/header-map", adminToken, map.formatted("ignore")), 200, "\"mapped\":true", "열 이름을 관리자가 직접 연결");
         expect(call("POST", "/sources/header-map", adminToken, map.formatted("없는필드")), 400, "INVALID_STANDARD_FIELD", "표준 필드가 아닌 이름 → 400");
         expect(call("POST", "/sources/fetch", adminToken, "{\"dataset\":\"heat\"}"), 503, "PUBLIC_DATA_UNAVAILABLE", "공공 API 인증키 없음 → 503 (키를 넣었다면 이 줄은 실패해도 정상)");
+        expect(call("GET", "/sources/fetch-status", adminToken, null), 200, "\"schedule\"", "쉼터 수집 현황 (자동 수집 시각 · 마지막 수집)");
+        expect(call("GET", "/shelters?sort=region", adminToken, null), 200, "\"shelterId\"", "쉼터 목록: 지역순");
+        expect(call("GET", "/shelters?sort=hours", adminToken, null), 200, "\"shelterId\"", "쉼터 목록: 운영시간 확인된 곳 먼저");
+        expect(call("GET", "/shelters?sort=capacity&regionId=" + NAMDONG, adminToken, null), 200, "\"shelterId\"", "쉼터 목록: 남동구만, 수용 인원 많은 순");
+        expect(call("GET", "/shelters/points", adminToken, null), 200, "\"radiusM\":360", "지도용 쉼터 위치 + 추천 반경");
 
         Res list = call("GET", "/shelters?q=" + java.net.URLEncoder.encode("부평구청 민원실 " + TAG, StandardCharsets.UTF_8), g1Token, null);
         expect(list, 200, "\"eligibilityCode\":\"OPEN\"", "쉼터 목록 검색 · 관공서 = 누구나(OPEN)");
@@ -322,7 +333,7 @@ public class SumteoCheck {
         expect(pm, 200, "\"recommendation\":null", "쉼터 추천을 돌리지 않음");
         expect(pm, 200, "마스크", "행동요령 문장이 문자에 들어 있음");
         // 지역 변경 → 종료 (사유: 지역 변경)
-        expect(call("PUT", "/elders/" + elderId, g1Token, elderUpdate("점검어머니", ELDER_PHONE, BUPYEONG, "37.5074", "126.7218")), 200, "\"regionChanged\":true", "사시는 곳을 부평구로 변경");
+        expect(call("PUT", "/elders/" + elderId, g1Token, elderUpdate("어머니", ELDER_PHONE, BUPYEONG, "37.5074", "126.7218")), 200, "\"regionChanged\":true", "사시는 곳을 부평구로 변경");
         expect(call("GET", "/guidance-cases/" + case3, g1Token, null), 200, "\"closeReason\":\"REGION_CHANGED\"", "진행 중이던 안내 종료 (사유: 지역 변경)");
 
         // ── 시 단위 특보: 인천광역시 특보가 하위 군·구(부평구)에 사는 부모님에게도 간다 ──
@@ -353,7 +364,7 @@ public class SumteoCheck {
         for (String[] r : new String[][]{{"" + NAMDONG, "HEAT"}, {"" + NAMDONG, "PM"}, {"" + INCHEON, "COLD"}}) {
             call("POST", "/risk-events", adminToken, risk(Long.parseLong(r[0]), r[1], null, "LIFTED"));
         }
-        call("PUT", "/elders/" + elderId, g1Token, elderUpdate("점검어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314"));
+        call("PUT", "/elders/" + elderId, g1Token, elderUpdate("어머니", ELDER_PHONE, NAMDONG, "37.4476", "126.7314"));
     }
 
     // ---------------- 5단계: 관리자 ----------------
@@ -368,6 +379,8 @@ public class SumteoCheck {
         expect(call("GET", "/admin/dashboard", g1Token, null), 403, "PERMISSION_DENIED", "보호자가 대시보드 → 403");
         expect(call("GET", "/admin/llm-executions?failedOnly=true", adminToken, null), 200, "\"data\":[", "LLM 기록 조회 (LLM 을 안 켰으면 빈 목록)");
         expect(call("PUT", "/admin/llm-executions/999999/review", adminToken, "{\"approve\":true}"), 404, "NOT_FOUND_LLM_EXECUTION", "없는 LLM 기록 검토 → 404");
+        expect(call("GET", "/notifications", adminToken, null), 200, "\"recipientName\"", "발송 목록에 받는 사람 설명(이름 · 가린 번호 · 가족)");
+        expect(call("GET", "/admin/users?q=1111", adminToken, null), 200, "010-****-2222", "사용자 검색: 전화번호 숫자로 찾고, 목록에는 가린 번호");
         expect(call("GET", "/sources/records?status=OK&limit=3", adminToken, null), 200, "\"counts\":[", "원문 기록과 상태별 건수");
         expect(call("GET", "/guidance-cases", adminToken, null), 200, "\"caseId\":", "관리자는 전체 안내 목록");
         expect(call("GET", "/notifications?status=SENT", adminToken, null), 200, "\"statusCode\":\"SENT\"", "발송 목록을 상태로 거름");

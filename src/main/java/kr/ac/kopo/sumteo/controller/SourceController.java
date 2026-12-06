@@ -46,6 +46,13 @@ public class SourceController {
         return ResponseUtil.SUCCESS(sourceImportService.fetchPublic(request));
     }
 
+    @Operation(summary = "쉼터 수집 현황 (ADMIN)", description = "자동 수집 시각과, 무더위쉼터 · 한파쉼터를 마지막으로 받은 때 · 결과 (서버를 켠 뒤 받은 적이 없으면 null)")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { schedule, heat: { at, automatic, fetched, ok, review, rejected, unchanged }, cold: { … } }")})
+    @GetMapping("/fetch-status")
+    public ResponseEntity<?> findFetchStatus() {
+        return ResponseUtil.SUCCESS(sourceImportService.findFetchStatus());
+    }
+
     @Operation(summary = "원문 기록 조회 (ADMIN)", description = "status(OK·REVIEW·REJECTED) · batchId 로 거릅니다. limit 기본 100, 최대 500")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { records: [ … ], counts: [ { validationStatus, cnt } ] }")})
     @GetMapping("/records")

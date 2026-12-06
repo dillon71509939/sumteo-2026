@@ -283,17 +283,31 @@ function showHome([links, cases]) {
 }
 
 // ================================================================ 부모님 등록 (API 7, 14)
+/* 호칭과 "나와의 관계"는 목록에서만 고른다 — 서버(constant/FamilyLabel)와 같은 목록. 한쪽을 고치면 다른 쪽도 고친다. */
+const ELDER_TITLES = ['어머니', '아버지', '할머니', '할아버지', '외할머니', '외할아버지', '시어머니', '시아버지', '장모님', '장인어른', '이모', '고모', '삼촌', '어르신'];
+const RELATIONSHIPS = ['자녀', '아들', '딸', '며느리', '사위', '손자', '손녀', '조카', '형제자매', '배우자', '친척', '이웃·지인', '돌봄 종사자', '기타'];
+/**
+ * 목록에서 하나 고르는 상자. current 가 목록에 없는 예전 값이면 맨 위에 "다시 골라 주세요"로 보여 준다
+ * (그대로 저장하면 서버가 받지 않으므로, 고칠 때 목록의 값으로 바꾸게 된다).
+ */
+function choice(name, options, current, lastHint) {
+  const old = current && !options.includes(current);
+  return el('select', { name, required: true },
+    old ? el('option', { value: current, selected: true }, current + ' (예전 값 — 목록에서 다시 골라 주세요)') : null,
+    options.map((o, i) => el('option', { value: o, selected: o === current }, o + (lastHint && i === options.length - 1 ? ' (' + lastHint + ')' : ''))));
+}
+
 async function showAddElder() {
   const regions = (await api('GET', '/regions')).filter(r => r.parentRegionId !== null);
   const regionSelect = el('select', { name: 'regionId', required: true }, regions.map(r => el('option', { value: r.regionId }, r.regionName)));
   const form = el('form', { class: 'card stack' },
     el('h1', {}, '부모님 등록'),
-    field('호칭 (알림에 표시)', el('input', { name: 'displayName', required: true, placeholder: '어머니' })),
+    field('호칭 (문자와 알림에 이 이름으로 나와요)', choice('displayName', ELDER_TITLES, '어머니', '목록에 없을 때')),
     field('부모님 휴대전화 (안내 문자 받을 번호)', phoneInput({ name: 'phone', required: true })),
     el('p', { class: 'privacy' }, '부모님 전화번호는 쉼터 안내 문자를 보내는 데만 사용합니다. 부모님 이름·전화번호·집 위치는 외부 AI 서비스로 보내지 않습니다.'),
     field('사시는 곳 (인천)', regionSelect),
     locationFields(null, null, regionSelect),
-    field('나와의 관계', el('input', { name: 'relationshipLabel', placeholder: '자녀' })),
+    field('나는 이분의', choice('relationshipLabel', RELATIONSHIPS, '자녀')),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consentSms' }), '부모님이 안내 문자 수신에 동의하셨어요'),
     el('p', { class: 'small muted' }, '동의가 없으면 특보가 나도 문자를 보내지 않습니다. 나중에 바꿀 수 있어요.'),
     el('button', { class: 'btn block' }, '등록'),
@@ -369,7 +383,7 @@ function showLinkRequest() {
     el('h1', {}, '부모님에 연결 요청'),
     el('p', { class: 'muted' }, '형제·자매가 이미 등록한 부모님이라면, 부모님 전화번호로 연결을 요청하세요. 관리자가 확인한 뒤 나에게도 알림이 옵니다.'),
     field('부모님 휴대전화', phoneInput({ name: 'elderPhone', required: true })),
-    field('나와의 관계', el('input', { name: 'relationshipLabel', placeholder: '자녀' })),
+    field('나는 이분의', choice('relationshipLabel', RELATIONSHIPS, '자녀')),
     el('button', { class: 'btn block' }, '연결 요청'));
   form.addEventListener('submit', ev => {
     ev.preventDefault();
@@ -406,7 +420,7 @@ async function showElder(elderId) {
   const regionSelect = el('select', { name: 'regionId' }, regions.filter(r => r.parentRegionId !== null)
     .map(r => el('option', { value: r.regionId, selected: r.regionId === e.registeredRegionId }, r.regionName)));
   const form = el('form', { class: 'stack', style: 'margin-top:12px' },
-    field('호칭', el('input', { name: 'displayName', value: e.displayName, required: true })),
+    field('호칭', choice('displayName', ELDER_TITLES, e.displayName, '목록에 없을 때')),
     field('휴대전화', phoneInput({ name: 'phone', value: e.phone, required: true })),
     field('사시는 곳', regionSelect),
     locationFields(e.registeredLat, e.registeredLng, regionSelect),

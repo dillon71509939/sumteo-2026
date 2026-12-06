@@ -32,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * F10 발송의 "DB 쪽" 일 (#14 · #15, 규칙 1·2·3·7·8). 실제로 내보내는 것은 GuidanceFlowService 가 MessageSender 로 한다.
@@ -277,11 +280,20 @@ public class NotificationService {
     /** 관리자는 전체, 보호자는 자기 부모님 것만 (최근 200건) */
     public List<FindAllNotificationResponseDto> findAllNotification(JwtPrincipal loginUser, Long caseId, DeliveryStatus status) {
         Long guardianId = loginUser.isAdmin() ? null : loginUser.getUserId();
+        Map<Long, String> guardiansByElder = new HashMap<>();   // 같은 부모님이 여러 줄에 나오므로 한 번만 읽는다
         return notificationDeliveryRepository.findAllNotification(guardianId, caseId, status, PageRequest.of(0, 200)).stream()
                 .map(delivery -> new FindAllNotificationResponseDto(delivery,
                         notificationAttemptRepository.findByNotificationIdOrderByAttemptNo(delivery.getNotificationId()).stream()
                                 .map(AttemptResponseDto::new)
-                                .toList()))
+                                .toList(),
+                        guardiansByElder.computeIfAbsent(delivery.getElder().getElderId(), this::guardianNames)))
                 .toList();
+    }
+
+    /** 그 부모님과 지금 연결된 보호자들: "딸 A(daughter), 아들 B(son01)" */
+    private String guardianNames(Long elderId) {
+        return careLinkRepository.findByElder_ElderIdAndStatusOrderByCareLinkId(elderId, LinkStatus.ACTIVE).stream()
+                .map(link -> link.getGuardian().getDisplayName() + "(" + link.getGuardian().getLoginId() + ")")
+                .collect(Collectors.joining(", "));
     }
 }

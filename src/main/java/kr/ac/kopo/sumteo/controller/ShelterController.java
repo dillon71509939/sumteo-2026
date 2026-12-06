@@ -20,13 +20,21 @@ public class ShelterController {
 
     private final ShelterService shelterService;
 
-    @Operation(summary = "쉼터 목록", description = "regionId · type(HEAT·COLD) · q(이름·주소) 로 거릅니다. 최근 300곳")
+    @Operation(summary = "쉼터 목록", description = "regionId · type(HEAT·COLD) · q(이름·주소) 로 거르고 sort 로 정렬합니다 (region 지역순 · hours 운영시간 확인된 곳 먼저 · capacity 수용 인원 많은 순 · 없으면 최근 등록순). 앞에서 300곳")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: [ { shelterId, shelterName, address, … } ]")})
     @GetMapping
     public ResponseEntity<?> findAllShelter(@RequestParam(required = false) Long regionId,
                                             @RequestParam(required = false) ShelterType type,
-                                            @RequestParam(required = false) String q) {
-        return ResponseUtil.SUCCESS(shelterService.findAllShelter(regionId, type, q));
+                                            @RequestParam(required = false) String q,
+                                            @RequestParam(required = false) String sort) {
+        return ResponseUtil.SUCCESS(shelterService.findAllShelter(regionId, type, q, sort));
+    }
+
+    @Operation(summary = "쉼터 위치 (지도용)", description = "쓰고 있는 쉼터 전부의 좌표와 추천 반경(radiusM). 관리자 지도에서 안내가 닿지 않는 빈 곳을 찾는 데 씁니다. type(HEAT·COLD) 로 거릅니다")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { radiusM, points: [ { shelterId, shelterName, regionName, latitude, longitude, shelterType, hoursStatus, eligibilityCode, coordinateStatus, recommendable } ] }")})
+    @GetMapping("/points")
+    public ResponseEntity<?> findPoints(@RequestParam(required = false) ShelterType type) {
+        return ResponseUtil.SUCCESS(shelterService.findPoints(type));
     }
 
     @Operation(summary = "쉼터 상세", description = "쉼터 + 지금 쓰는 시간표 + 근거 원문")

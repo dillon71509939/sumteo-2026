@@ -95,6 +95,7 @@ sumteo:
     kma-stn-id: "109"
     air-url: https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMsrstnAcctoRltmMesureDnsty
     holiday-url: https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo
+    shelter-cron: "0 30 4 * * *"  # 쉼터(무더위·한파) 자동 수집 시각 = 매일 04:30 (초 분 시 일 월 요일). "-" 이면 자동 수집 안 함. 관리자 화면의 "받기"는 언제든 됨
     poll-minutes: 60              # 특보·대기질 조회 주기(분). 0 이면 조회 안 함. 에어코리아 개발계정이 하루 500건이라 측정소 11곳 × 24회 = 264건에 맞춘 값
     holidays: 2026-12-25,2027-01-01   # 특일 API 없이 쓸 공휴일 목록 (yyyy-MM-dd, 쉼표)
 

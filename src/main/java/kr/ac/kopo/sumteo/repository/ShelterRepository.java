@@ -28,18 +28,37 @@ public interface ShelterRepository extends JpaRepository<Shelter, Long> {
     List<Shelter> findBySource(@Param("sourceName") String sourceName, @Param("datasetCode") String datasetCode,
                                @Param("sourceKey") String sourceKey);
 
-    /** 쉼터 목록 검색. 조건이 null 이면 그 조건은 무시한다 */
+    /**
+     * 쉼터 목록 검색. 조건이 null 이면 그 조건은 무시한다.
+     * sort: region 지역 이름순 · hours 운영시간을 아는 곳 먼저 · capacity 수용 인원 많은 순 · 그 밖(recent) 최근 등록순.
+     *   고른 기준에 해당하는 CASE 만 값이 있고 나머지는 전부 NULL 이라, 실제로는 그 한 가지 + 번호 역순으로 정렬된다.
+     */
+    @Query("""
+            SELECT s
+            FROM Shelter s
+            JOIN FETCH s.region rg
+            WHERE (:regionId IS NULL OR rg.regionId = :regionId)
+              AND (:shelterType IS NULL OR s.shelterType = :shelterType)
+              AND (:keyword IS NULL OR s.shelterName LIKE CONCAT('%', :keyword, '%') OR s.address LIKE CONCAT('%', :keyword, '%'))
+            ORDER BY
+              CASE WHEN :sort = 'region' THEN rg.regionName END ASC,
+              CASE WHEN :sort = 'hours' AND s.hoursStatus = kr.ac.kopo.sumteo.constant.HoursStatus.UNKNOWN THEN 1
+                   WHEN :sort = 'hours' THEN 0 END ASC,
+              CASE WHEN :sort = 'capacity' THEN s.capacity END DESC,
+              s.shelterId DESC
+            """)
+    List<Shelter> findAllShelter(@Param("regionId") Long regionId, @Param("shelterType") ShelterType shelterType,
+                                 @Param("keyword") String keyword, @Param("sort") String sort, Pageable pageable);
+
+    /** 관리자 지도: 쓰고 있는 쉼터 전부 (종류가 null 이면 무더위·한파 모두) */
     @Query("""
             SELECT s
             FROM Shelter s
             JOIN FETCH s.region
-            WHERE (:regionId IS NULL OR s.region.regionId = :regionId)
+            WHERE s.active = true
               AND (:shelterType IS NULL OR s.shelterType = :shelterType)
-              AND (:keyword IS NULL OR s.shelterName LIKE CONCAT('%', :keyword, '%') OR s.address LIKE CONCAT('%', :keyword, '%'))
-            ORDER BY s.shelterId DESC
             """)
-    List<Shelter> findAllShelter(@Param("regionId") Long regionId, @Param("shelterType") ShelterType shelterType,
-                                 @Param("keyword") String keyword, Pageable pageable);
+    List<Shelter> findActiveForMap(@Param("shelterType") ShelterType shelterType);
 
     // ── 관리자 지표 ──
     long countByActiveTrue();

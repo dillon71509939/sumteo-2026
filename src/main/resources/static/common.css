@@ -68,6 +68,11 @@ textarea { min-height: 96px; }
 .note.bad { color: var(--danger); }
 .privacy { font-size: 13.5px; color: var(--muted); background: var(--bg); border-radius: 10px; padding: 10px 12px; }
 input[aria-invalid="true"] { border-color: var(--danger); }
+/* 관리자 쉼터 지도 */
+.coverage-map { height: min(68vh, 640px); min-height: 380px; border-radius: 10px; border: 1px solid var(--line); }
+.legend-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid; }
+.legend-dot.good { background: rgba(18, 128, 92, .35); border-color: #12805c; }
+.legend-dot.off { background: rgba(125, 138, 134, .3); border-color: #7d8a86; }
 /* 가입 화면의 개인정보 수집·이용 동의 상자 */
 .consent { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--bg); }
 .consent h2 { font-size: 16px; }

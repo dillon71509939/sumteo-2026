@@ -13,10 +13,12 @@ import kr.ac.kopo.sumteo.error.ErrorCode;
 import kr.ac.kopo.sumteo.error.exception.ShelterException;
 import kr.ac.kopo.sumteo.repository.ShelterRepository;
 import kr.ac.kopo.sumteo.repository.ShelterScheduleRepository;
+import kr.ac.kopo.sumteo.dto.shelter.FindShelterPointsResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.Comparator;
 import java.util.Iterator;
@@ -34,12 +36,21 @@ public class ShelterService {
     private final LlmService llmService;
     private final ObjectMapper objectMapper;
 
-    /** 24. 쉼터 목록 (최근 300곳). 조건은 없으면 무시 */
-    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword) {
+    @Value("${sumteo.recommend.radius-m}")
+    private int radiusM;
+
+    /** 24. 쉼터 목록 (앞에서 300곳). 조건은 없으면 무시. sort: region · hours · capacity · 그 밖은 최근 등록순 */
+    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
-        return shelterRepository.findAllShelter(regionId, shelterType, q, PageRequest.of(0, 300)).stream()
+        return shelterRepository.findAllShelter(regionId, shelterType, q, sort == null ? "recent" : sort, PageRequest.of(0, 300)).stream()
                 .map(FindAllShelterResponseDto::new)
                 .toList();
+    }
+
+    /** 관리자 지도: 쓰고 있는 쉼터의 위치 전부 + 추천 반경. 지도에서 안내가 닿지 않는 빈 곳을 찾는 데 쓴다 */
+    public FindShelterPointsResponseDto findPoints(ShelterType shelterType) {
+        return new FindShelterPointsResponseDto(radiusM,
+                shelterRepository.findActiveForMap(shelterType).stream().map(FindShelterPointsResponseDto.Point::new).toList());
     }
 
     /** 25. 쉼터 상세: 지금 쓰는 시간표(평일 → 토 → 일 → 공휴일 순)와 근거 원문까지 */

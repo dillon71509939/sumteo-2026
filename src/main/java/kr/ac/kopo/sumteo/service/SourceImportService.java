@@ -14,6 +14,7 @@ import kr.ac.kopo.sumteo.repository.RegionRepository;
 import kr.ac.kopo.sumteo.service.SourceRecordService.LoadResult;
 import kr.ac.kopo.sumteo.service.SourceRecordService.RawRow;
 import kr.ac.kopo.sumteo.util.ParseUtil;
+import kr.ac.kopo.sumteo.dto.source.FindFetchStatusResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.time.LocalDateTime;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 쉼터 데이터가 들어와서 쉼터 표에 올라가기까지의 "순서" (F1 → F2 → F3 → F4).
@@ -53,6 +56,11 @@ public class SourceImportService {
     private String sido;
     @Value("${sumteo.public-data.shelter-max-pages}")
     private int shelterMaxPages;
+    @Value("${sumteo.public-data.shelter-cron}")
+    private String shelterCron;
+
+    /** dataset(heat · cold) → 마지막 수집 결과 */
+    private final Map<String, FindFetchStatusResponseDto.Last> lastFetch = new ConcurrentHashMap<>();
 
     /** API 20 */
     public ImportSourceResponseDto importCsv(ImportSourceRequestDto request) {
@@ -86,6 +94,20 @@ public class SourceImportService {
      * @return fetched = 인천으로 걸러낸 뒤의 건수
      */
     public FetchSourceResponseDto fetchPublic(FetchSourceRequestDto request) {
+        return fetchPublic(request, false);
+    }
+
+    /** 스케줄러가 정해진 시각에 부른다 (scheduler/GuidanceScheduler.collectShelters). 받는 방법은 관리자 버튼과 같다 */
+    public FetchSourceResponseDto fetchPublicAutomatically(String dataset) {
+        return fetchPublic(new FetchSourceRequestDto(dataset, null, null), true);
+    }
+
+    /** 마지막으로 받은 때와 결과 (무더위 · 한파 각각). 서버를 다시 켜면 비워진다 — DB 에 두지 않고 기억만 한다 */
+    public FindFetchStatusResponseDto findFetchStatus() {
+        return new FindFetchStatusResponseDto(shelterCron, lastFetch.get("heat"), lastFetch.get("cold"));
+    }
+
+    private FetchSourceResponseDto fetchPublic(FetchSourceRequestDto request, boolean automatic) {
         boolean heat = request.dataset().equals("heat");
         int rowCount = request.rows() == null ? 1000 : request.rows();
         int firstPage = request.page() == null ? 1 : request.page();
@@ -109,6 +131,10 @@ public class SourceImportService {
         ImportSourceResponseDto summary = heat
                 ? importRows("SAFETYDATA", "DSSP-IF-10942", ShelterType.HEAT, rows)
                 : importRows("SAFETYDATA", "DSSP-IF-10804", ShelterType.COLD, rows);
+        if (request.page() == null) {   // 한 쪽만 받아 본 시험 호출은 "마지막 수집"으로 치지 않는다
+            lastFetch.put(request.dataset(), new FindFetchStatusResponseDto.Last(LocalDateTime.now(), automatic, rows.size(),
+                    summary.ok(), summary.review(), summary.rejected(), summary.unchanged()));
+        }
         return new FetchSourceResponseDto(rows.size(), summary);
     }
 

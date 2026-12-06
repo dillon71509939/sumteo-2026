@@ -47,6 +47,12 @@ public final class TextUtil {
                 : text.replaceAll("(?<!\\d)(01[016789][- .]?\\d{3,4}[- .]?\\d{4}|0\\d{1,2}[- .]\\d{3,4}[- .]\\d{4})(?!\\d)", "(전화번호)");
     }
 
+    /** 목록 화면용: 번호 가운데를 가린다. 01012345678 · 010-1234-5678 → 010-****-5678. 번호가 없거나 너무 짧으면 null */
+    public static String hidePhoneMiddle(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("\\D", "");
+        return digits.length() < 8 ? null : digits.substring(0, 3) + "-****-" + digits.substring(digits.length() - 4);
+    }
+
     /**
      * 휴대전화 번호를 한 가지 모양으로: "01099990000", "010 9999 0000", "010-9999-0000" → "010-9999-0000".
      * 저장할 때와 찾을 때 둘 다 이 모양으로 맞춘다 — 그래야 추가 보호자가 번호를 어떻게 치든 같은 부모님을 찾는다.

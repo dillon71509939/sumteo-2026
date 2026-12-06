@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/common.css">
 </head>
 <body class="admin-ui">
@@ -24,6 +25,7 @@
 <main class="wrap wide stack" id="view"></main>
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
+<script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/common.js"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
@@ -293,6 +295,7 @@ async function showData(initialStatus = '') {
       const r = await api('POST', '/sources/fetch', { dataset: ds });
       showSummary(`${name} 공공 API 수집 완료 — 인천 ${r.fetched}건`, r.summary, 'SAFETYDATA', ds === 'heat' ? 'DSSP-IF-10942' : 'DSSP-IF-10804');
       statusSel.value = '';
+      loadFetchStatus().catch(() => {});
       await loadRecords(r.summary.batchId);
     } catch (e) {
       clear(result).append(el('p', { style: 'color:var(--danger)' }, `${name} 수집 실패: ${e.message}`));
@@ -305,8 +308,21 @@ async function showData(initialStatus = '') {
       file, text,
       el('div', { class: 'row' }, el('button', { class: 'btn', onclick: upload }, '올리기'), fetchBtn('heat'), fetchBtn('cold')),
       result);
+  const autoPanel = el('section', { class: 'card stack' }, el('h2', {}, '쉼터 자동 수집'), el('p', { class: 'muted' }, '불러오는 중…'));
+  const loadFetchStatus = async () => {
+    const f = await api('GET', '/sources/fetch-status');
+    const c = f.schedule.split(' ');   // 초 분 시 일 월 요일
+    const when = f.schedule === '-' ? '꺼져 있습니다 (받기 버튼으로만 받습니다)'
+      : c.length === 6 && c.slice(3).every(x => x === '*' || x === '?') ? `매일 ${c[2].padStart(2, '0')}:${c[1].padStart(2, '0')} 에 무더위쉼터 · 한파쉼터를 자동으로 받습니다` : '설정된 시각(' + f.schedule + ')에 자동으로 받습니다';
+    const last = (name, x) => el('li', {}, el('b', {}, name + ': '), x
+      ? `${x.at.replace('T', ' ').slice(5, 16)} ${x.automatic ? '자동' : '받기 버튼'} — 인천 ${x.fetched}건 · 정상 ${x.ok} · 확인필요 ${x.review} · 격리 ${x.rejected} · 변동 없음 ${x.unchanged}`
+      : '서버를 켠 뒤 아직 받지 않았습니다');
+    autoPanel.replaceChildren(el('h2', {}, '쉼터 자동 수집'), el('p', {}, when + '. 바로 받으려면 아래 "받기" 버튼을 누르세요.'),
+      el('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, last('무더위쉼터 마지막 수집', f.heat), last('한파쉼터 마지막 수집', f.cold)));
+  };
   const recordPanel = section('원문 기록', el('div', { class: 'stack' }, el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel), records));
-  view.append(el('h1', {}, '데이터 수집'), ...(initialStatus ? [recordPanel, uploadPanel] : [uploadPanel, recordPanel]));
+  view.append(el('h1', {}, '데이터 수집'), ...(initialStatus ? [recordPanel, autoPanel, uploadPanel] : [autoPanel, uploadPanel, recordPanel]));
+  loadFetchStatus().catch(() => autoPanel.replaceChildren(el('h2', {}, '쉼터 자동 수집'), el('p', { class: 'muted' }, '수집 현황을 불러오지 못했습니다.')));
   await loadRecords();
 }
 
@@ -329,24 +345,78 @@ function unmappedForm(headers, sourceName, datasetCode) {
 // ================================================================ 쉼터 (API 23~25)
 async function showShelters() {
   const type = el('select', {}, [['', '전체'], ['HEAT', '무더위쉼터'], ['COLD', '한파쉼터']].map(([v, t]) => el('option', { value: v }, t)));
+  const region = el('select', {}, el('option', { value: '' }, '전체'),
+    regions.filter(r => r.parentRegionId !== null).map(r => el('option', { value: r.regionId }, r.regionName)));
+  const sort = el('select', {}, [['recent', '최근 등록순'], ['region', '지역순'], ['hours', '운영시간 확인된 곳 먼저'], ['capacity', '수용 인원 많은 순']]
+    .map(([v, t]) => el('option', { value: v }, t)));
   const q = el('input', { placeholder: '이름·주소 검색', type: 'search' });
   const list = el('div', {});
+  const mapBox = el('div', { class: 'stack' });
+  let mode = 'list';
+  const tabs = [['list', '목록'], ['map', '지도']].map(([m, t]) => el('button', { type: 'button', class: 'btn small', 'data-mode': m, onclick: () => { mode = m; load(); } }, t));
   const load = async () => {
-    const p = new URLSearchParams();
+    tabs.forEach(b => b.classList.toggle('ghost', b.dataset.mode !== mode));
+    listCard.classList.toggle('hidden', mode !== 'list');
+    mapBox.classList.toggle('hidden', mode !== 'map');
+    [region, sort, q].forEach(c => c.closest('label').classList.toggle('hidden', mode !== 'list'));
+    if (mode === 'map') return drawShelterCoverage(mapBox, type.value);
+    const p = new URLSearchParams({ sort: sort.value });
     if (type.value) p.set('type', type.value);
+    if (region.value) p.set('regionId', region.value);
     if (q.value.trim()) p.set('q', q.value.trim());
     const rows = await api('GET', '/shelters?' + p);
-    clear(list).append(table(['#', '쉼터', '지역', '종류', '이용', '운영시간', '수용', '주소'],
+    clear(list).append(
+      el('p', { class: 'small muted' }, rows.length >= 300 ? '조건에 맞는 쉼터 중 앞의 300곳만 보여 줍니다. 지역이나 검색어로 좁혀 보세요.' : '쉼터 ' + rows.length + '곳'),
+      table(['#', '쉼터', '지역', '종류', '이용', '운영시간', '수용', '주소'],
       rows.map(s => ({ onclick: () => showShelterDialog(s.shelterId), cells: [s.shelterId, s.shelterName, s.regionName, label('shelterType', s.shelterType),
         badge(label('eligibility', s.eligibilityCode), s.eligibilityCode === 'OPEN' ? 'good' : s.eligibilityCode === 'MEMBER_ONLY' ? 'bad' : 'warn'),
         badge(label('hoursStatus', s.hoursStatus), s.hoursStatus === 'UNKNOWN' ? 'warn' : 'good'), s.capacity ?? '-', s.address || '-'] })), '쉼터가 없습니다.'));
   };
-  type.addEventListener('change', load);
+  [type, region, sort].forEach(c => c.addEventListener('change', load));
   q.addEventListener('keydown', ev => { if (ev.key === 'Enter') load(); });
+  const listCard = el('section', { class: 'card' }, list);
   view.append(el('h1', {}, '쉼터'),
-    el('div', { class: 'row' }, el('label', { class: 'field' }, '종류', type), el('label', { class: 'field grow' }, '검색 (Enter)', q)),
-    el('section', { class: 'card' }, list));
+    el('div', { class: 'row' }, el('div', { class: 'row', role: 'group', 'aria-label': '보기 방식' }, tabs),
+      el('label', { class: 'field' }, '종류', type), el('label', { class: 'field' }, '지역', region),
+      el('label', { class: 'field' }, '정렬', sort), el('label', { class: 'field grow' }, '검색 (Enter)', q)),
+    listCard, mapBox);
   await load();
+}
+
+/**
+ * 쉼터 지도: 쉼터마다 추천 반경(서버 설정, 걸어갈 수 있다고 보는 거리)의 원을 그린다.
+ *   초록 = 추천에 쓰이는 쉼터 (좌표 정상 · 누구나 이용 · 운영시간을 앎)
+ *   회색 = 지금 상태로는 추천에서 빠지는 쉼터 (운영시간 미상 · 이용 대상 미상/회원 전용 · 좌표 의심)
+ * 초록 원이 닿지 않는 곳에 사는 부모님께는 쉼터를 안내하지 못한다 — 그 빈 곳을 한눈에 보려는 화면.
+ */
+async function drawShelterCoverage(box, type) {
+  clear(box).append(el('p', { class: 'muted' }, '쉼터 위치를 불러오는 중입니다…'));
+  const d = await api('GET', '/shelters/points' + (type ? '?type=' + type : ''));
+  const usable = d.points.filter(p => p.recommendable), others = d.points.filter(p => !p.recommendable);
+  const why = p => [p.coordinateStatus === 'SUSPECT' && '좌표 의심', p.eligibilityCode !== 'OPEN' && '이용 대상 ' + label('eligibility', p.eligibilityCode),
+    p.hoursStatus === 'UNKNOWN' && '운영시간 미상'].filter(Boolean).join(' · ');
+  const canvas = el('div', { class: 'coverage-map', role: 'application', 'aria-label': '쉼터 위치와 추천 반경 지도' });
+  const showUsable = el('input', { type: 'checkbox', checked: true }), showOthers = el('input', { type: 'checkbox', checked: true });
+  clear(box).append(
+    el('section', { class: 'card stack' },
+      el('p', {}, el('b', {}, '원 하나 = 쉼터 한 곳에서 걸어갈 수 있다고 보는 거리(반경 ' + d.radiusM + 'm).'),
+        ' 초록 원이 닿지 않는 곳에 사는 부모님께는 특보가 나도 안내할 쉼터가 없습니다.'),
+      el('div', { class: 'row' },
+        el('label', { class: 'check' }, showUsable, el('span', { class: 'legend-dot good' }), '추천에 쓰이는 쉼터 ' + usable.length + '곳'),
+        el('label', { class: 'check' }, showOthers, el('span', { class: 'legend-dot off' }), '지금은 추천에서 빠지는 쉼터 ' + others.length + '곳 (운영시간 미상 등)')),
+      canvas,
+      el('p', { class: 'small muted' }, '원을 누르면 쉼터 이름과 빠지는 이유가 나옵니다. 특보가 난 시각에 실제로 열려 있는지는 이 지도에 반영되지 않습니다.')));
+  if (!d.points.length) { canvas.replaceWith(el('p', { class: 'empty-list muted' }, '위치가 있는 쉼터가 없습니다. 데이터 수집에서 쉼터를 먼저 받아 주세요.')); return; }
+  const map = L.map(canvas, { preferCanvas: true }).setView([37.4563, 126.7052], 11);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  const layer = (points, color, fill) => L.layerGroup(points.map(p => L.circle([+p.latitude, +p.longitude], { radius: d.radiusM, color, weight: 1, fillColor: color, fillOpacity: fill })
+    .bindPopup(() => el('div', {}, el('b', {}, p.shelterName), el('div', {}, p.regionName + ' · ' + label('shelterType', p.shelterType)),
+      el('div', { class: 'small' }, p.recommendable ? '추천에 쓰임' : '추천에서 빠짐 — ' + why(p))))));
+  const othersLayer = layer(others, '#7d8a86', 0.18).addTo(map), usableLayer = layer(usable, '#12805c', 0.28).addTo(map);
+  map.fitBounds(L.latLngBounds(d.points.map(p => [+p.latitude, +p.longitude])).pad(0.05));
+  showUsable.addEventListener('change', () => showUsable.checked ? usableLayer.addTo(map) : usableLayer.remove());
+  showOthers.addEventListener('change', () => showOthers.checked ? othersLayer.addTo(map) : othersLayer.remove());
+  setTimeout(() => map.invalidateSize(), 0);
 }
 
 async function showShelterDialog(id, refresh) {
@@ -379,8 +449,11 @@ async function showDeliveries(initialStatus = '') {
   const list = el('div', {});
   const load = async () => {
     const rows = await api('GET', '/notifications' + (statusSel.value ? '?status=' + statusSel.value : ''));
-    clear(list).append(table(['#', '안내', '부모님', '받는 사람', '종류', '채널', '상태', '시도 이력', '보낸 때', ''],
-      rows.map(d => [d.notificationId, '#' + d.caseId, d.displayName, label('recipient', d.recipientType), label('notificationType', d.notificationType), label('channel', d.channelCode),
+    // 받는 사람: "부모님 · 어머니 / 010-****-0000" 또는 "보호자 · 딸 A / daughter". 가족: 누구네 부모님인지, 그분의 무엇인지
+    clear(list).append(table(['#', '안내', '받는 사람', '가족', '종류', '채널', '상태', '시도 이력', '보낸 때', ''],
+      rows.map(d => [d.notificationId, '#' + d.caseId,
+        el('div', {}, el('b', {}, label('recipient', d.recipientType) + ' · ' + (d.recipientName || d.displayName)), d.recipientDetail ? el('div', { class: 'small muted' }, d.recipientDetail) : null),
+        d.familyNote || '-', label('notificationType', d.notificationType), label('channel', d.channelCode),
         deliveryBadge(d.statusCode),
         el('span', { class: 'small' }, d.attempts.map(a => `${a.attemptNo}차 ${label('deliveryStatus', a.statusCode)}${a.errorCode ? ' (' + a.errorCode + ')' : ''}`).join(' → ') || '-'),
         when(d.createdAt),
@@ -389,7 +462,7 @@ async function showDeliveries(initialStatus = '') {
   };
   statusSel.addEventListener('change', load);
   view.append(el('h1', {}, '발송 관리'),
-    el('p', { class: 'muted small' }, '수신자 1명 = 1행. 실패하면 서버가 1분 간격으로 3번까지 자동으로 다시 보냅니다. "결과 불명"은 실제로 갔는지 모르는 상태라 이중 발송을 막기 위해 자동으로 다시 보내지 않습니다.'),
+    el('p', { class: 'muted small' }, '수신자 1명 = 1행. "가족" 칸은 부모님에게 보낸 줄이면 그분의 보호자를, 보호자에게 보낸 줄이면 어느 분의 누구인지를 보여 줍니다. 실패하면 서버가 1분 간격으로 3번까지 자동으로 다시 보냅니다. "결과 불명"은 실제로 갔는지 모르는 상태라 이중 발송을 막기 위해 자동으로 다시 보내지 않습니다.'),
     el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel), el('section', { class: 'card' }, list));
   await load();
 }

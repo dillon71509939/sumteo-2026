@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 안내</title>
-<link rel="stylesheet" href="/common.css?v=1206d">
+<link rel="stylesheet" href="/common.css?v=1206e">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <style>
   /* 부모님 화면: 글자와 버튼을 크게 */
@@ -16,6 +16,7 @@
   .shelter .rank { width: 44px; height: 44px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 22px; flex: none; }
   .shelter .name { font-size: 24px; font-weight: 800; }
   .shelter .until { font-size: 22px; font-weight: 700; color: var(--brand-dark); }
+    .until.caution { color: #9a4a00; }   /* 조건부 안내는 '열려 있어요'의 초록이 아니라 주의 색 */
   .map { height: 340px; }
 </style>
 </head>
@@ -23,8 +24,8 @@
 <main class="wrap stack" id="view"><p>안내를 불러오는 중이에요…</p></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1206d"></script>
-<script src="/common.js?v=1206d"></script>
+<script src="/config.js?v=1206e"></script>
+<script src="/common.js?v=1206e"></script>
 <script>
 /* 부모님이 문자 속 링크를 눌렀을 때 보는 화면 (F11). 로그인이 없다 — 주소의 토큰이 신분증이다.
  *   ① GET  /w/{token}/map       특보·문자 본문·추천 쉼터를 받아 그린다 (집 위치 기준)
@@ -88,7 +89,7 @@ function draw() {
   const cards = shelters.map((s, i) => el('section', { class: 'card shelter stack', id: 'shelter-' + i },
     el('div', { class: 'row' }, el('span', { class: 'rank' }, s.rankNo), el('span', { class: 'name grow' }, s.shelterName)),
     s.conditional
-      ? el('p', { class: 'until' }, '회원이 아니면 이용이 어려울 수 있어요' + (s.closesAt ? ' · 오늘 ' + hm(s.closesAt) + '까지' : ' · 여는 시간은 확인되지 않았어요'))
+      ? el('p', { class: 'until caution' }, '회원이 아니면 이용이 어려울 수 있어요' + (s.closesAt ? ' · 오늘 ' + hm(s.closesAt) + '까지' : ' · 여는 시간은 확인되지 않았어요'))
       : el('p', { class: 'until' }, s.closesAt ? '오늘 ' + hm(s.closesAt) + '까지 열어요' : '열려 있어요'),
     el('p', {}, walkText(s)),
     s.address ? el('p', { class: 'muted' }, s.address) : null,

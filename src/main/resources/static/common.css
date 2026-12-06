@@ -42,6 +42,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .btn { border: 1px solid var(--brand); background: var(--brand); color: #fff; padding: 10px 16px; border-radius: 10px; cursor: pointer; font-weight: 700; min-height: 44px; }
 .btn:hover { background: var(--brand-dark); }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }   /* 링크를 버튼 모양으로 (길찾기) */
 .btn.ghost { background: transparent; color: var(--brand-dark); }
 .btn.ghost:hover { background: var(--brand-soft); }
 .btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
@@ -320,3 +321,5 @@ dialog .body { padding: 20px; }
 .map-popup { padding: 8px 12px; white-space: nowrap; font-size: 14px; line-height: 1.5; }
 .map-dot { width: 18px; height: 18px; border-radius: 50%; background: #0b5cad; border: 3px solid #fff; box-shadow: 0 0 0 1px #0b5cad; }
 .legend-dot.maybe { background: rgba(201, 122, 16, .3); border-color: #c97a10; }
+
+h1, h2, h3, .name { word-break: keep-all; overflow-wrap: anywhere; }   /* 한글 제목이 낱말 중간에서 끊기지 않게 */

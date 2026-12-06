@@ -77,7 +77,9 @@ public class AdminService {
         if (page < 0 || page > Integer.MAX_VALUE / pageSize || term.length() > 50) {
             throw new UserException(ErrorCode.INVALID_REQUEST);
         }
-        var users = appUserRepository.searchAccounts(role, term, PageRequest.of(page, pageSize));
+        // 숫자와 - 만 3자리 이상 적었으면 전화번호로도 찾는다 ("01" 이 든 아이디를 찾다가 번호까지 걸리지 않게)
+        String phone = term.matches("[0-9-]+") ? term.replace("-", "") : "";
+        var users = appUserRepository.searchAccounts(role, term, phone.length() >= 3 ? phone : "", PageRequest.of(page, pageSize));
         return new FindAllUserResponseDto(users.map(FindAllUserResponseDto.Row::new).getContent(),
                 users.getTotalElements(), page, users.getTotalPages());
     }

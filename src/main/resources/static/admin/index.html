@@ -420,7 +420,7 @@ async function showLlm() {
 function accountRole(role) { return role === 'ADMIN' ? '관리자' : '보호자'; }
 
 async function showUsers() {
-  const query = el('input', { type: 'search', name: 'q', maxlength: 50, placeholder: '아이디 또는 이름' });
+  const query = el('input', { type: 'search', name: 'q', maxlength: 50, placeholder: '아이디 · 이름 · 전화번호' });
   const role = el('select', { name: 'role' }, el('option', { value: '' }, '전체'),
     el('option', { value: 'GUARDIAN' }, '보호자'), el('option', { value: 'ADMIN' }, '관리자'));
   const filters = el('form', { class: 'account-filters' },
@@ -450,10 +450,10 @@ async function showUsers() {
       }, title);
       count.textContent = '총 ' + data.total + '명';
       results.replaceChildren(
-        table(['이름', '아이디', '역할', '가입일', '번호'], data.users.map(u => ({
+        table(['이름', '아이디', '전화번호', '역할', '가입일', '번호'], data.users.map(u => ({
           onclick: () => showAccount(u.userId, () => load(page)),
           label: u.displayName + ' 상세 보기',
-          cells: [u.displayName, u.loginId, badge(accountRole(u.role), u.role === 'ADMIN' ? 'info' : ''), u.createdAt.slice(0, 10), u.userId]
+          cells: [u.displayName, u.loginId, u.phoneMasked || '-', badge(accountRole(u.role), u.role === 'ADMIN' ? 'info' : ''), u.createdAt.slice(0, 10), u.userId]
         })), '조건에 맞는 사용자가 없습니다.'),
         el('div', { class: data.totalPages > 1 ? 'list-pager' : 'hidden' }, navButton('이전', page - 1, page === 0),
           el('span', { class: 'small muted' }, data.totalPages ? (page + 1) + ' / ' + data.totalPages : '0 / 0'),

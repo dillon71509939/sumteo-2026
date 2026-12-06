@@ -15,6 +15,11 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: 5        # 배포 서버의 메모리 상한(팀 전체 900MB)에 맞춰 DB 연결을 적게 잡는다
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true   # 화면 파일(html · js · css)은 매번 서버에 "바뀌었나" 물어보고 쓴다 → 새로 배포한 화면이 브라우저 · Cloudflare 에 남은 옛 파일로 보이지 않는다
   jpa:
     hibernate:
       # 테이블은 SQL 파일로. validate: 엔티티 ↔ 테이블이 다르면 서버가 안 켜짐

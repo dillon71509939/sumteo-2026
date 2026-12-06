@@ -55,6 +55,7 @@ async function render() {
   document.getElementById('who').textContent = loggedIn ? TOKENS.name + ' 님' : '';
   stopWatch(); stopWatch = () => {};
   clear(view);
+  if (loggedIn && TOKENS.role === 'ADMIN') return location.replace('/admin/');   // 관리자 계정은 보호자 화면을 쓰지 않는다
   if (!loggedIn) return showLogin();
   try {
     if (page === 'add') await showAddElder();
@@ -223,8 +224,8 @@ function showLogin() {
         }
       }
       const d = await api('POST', '/auth/login', { userId: v.userId, pwd: v.pwd });
-      if (d.role === 'ADMIN') throw new Error('관리자 계정은 관리자 화면(/admin/)을 이용하세요.');
       TOKENS.save(d);
+      if (d.role === 'ADMIN') return location.replace('/admin/');   // 로그인 화면은 하나: 관리자 계정이면 관리자 화면으로 보낸다
       go('#/');
     });
   });

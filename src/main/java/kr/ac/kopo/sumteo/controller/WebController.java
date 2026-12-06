@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.validation.Valid;
+import kr.ac.kopo.sumteo.constant.LocationSource;
 import kr.ac.kopo.sumteo.dto.web.FindWebMapResponseDto;
 import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationRequestDto;
 import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationResponseDto;
@@ -62,7 +63,9 @@ public class WebController {
     @GetMapping("/{token}/map")
     public ResponseEntity<?> findMap(@PathVariable String token) {
         FindWebMapResponseDto response = webGuidanceService.findMap(token);
-        walkRouteService.fill(response.getShelters());   // 실제 길 기준 "걸어서 몇 분"
+        // 실제 길 기준 "걸어서 몇 분". 집 위치 기준 추천이면, 서버를 다시 켠 뒤에도 등록된 집 위치로 다시 물을 수 있다
+        boolean fromHome = response.getLocationSource() == LocationSource.REGISTERED;
+        walkRouteService.fill(response.getShelters(), fromHome ? response.getRegisteredLat() : null, fromHome ? response.getRegisteredLng() : null);
         return ResponseUtil.SUCCESS(response);
     }
 

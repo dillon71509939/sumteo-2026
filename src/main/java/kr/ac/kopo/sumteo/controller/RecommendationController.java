@@ -50,7 +50,7 @@ public class RecommendationController {
     @GetMapping("/{runId}")
     public ResponseEntity<?> findOne(@AuthenticationPrincipal JwtPrincipal loginUser, @PathVariable Long runId) {
         FindOneRecommendationResponseDto response = recommendationService.findOne(loginUser, runId);
-        walkRouteService.fill(response.getCandidates());
+        walkRouteService.fill(response.getCandidates(), response.getQueryLat(), response.getQueryLng());
         return ResponseUtil.SUCCESS(response);
     }
 }

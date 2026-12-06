@@ -25,7 +25,8 @@ import java.util.Optional;
  *   컨트롤러가 서비스(트랜잭션)에서 응답을 받은 "다음에" fill() 을 부른다. DB 는 읽지 않는다.
  *
  * 출발 좌표: recommendation_run 에는 소수 3자리로 줄인 좌표만 남기므로(규칙 9), 추천을 돌린 순간의 정확한 좌표를
- *   메모리에만 잠깐 기억한다(remember). 서버를 다시 켜면 사라지고, 그때는 어림값으로 돌아간다. 좌표를 DB 나 로그에 더 남기지 않는다.
+ *   메모리에만 잠깐 기억한다(remember). 서버를 다시 켜면 사라지고, 그때는 부르는 쪽이 넘긴 대체 좌표(등록된 집 위치 등)로 다시 묻는다.
+ *   대체 좌표도 없으면 어림값으로 돌아간다. 좌표를 DB 나 로그에 더 남기지 않는다.
  * 하루 한도: 카카오 무료 한도가 하루 1,000건이라 daily-limit(기본 900)까지만 부른다. 같은 추천 · 같은 쉼터는 한 번만 부른다(캐시).
  */
 @Service
@@ -67,8 +68,23 @@ public class WalkRouteService {
 
     /** 추천된 곳(SELECTED)에 길 거리 · 걸어서 몇 분을 채운다. 채우지 못한 곳은 그대로 둔다 */
     public <T extends List<CandidateResponseDto>> T fill(T candidates) {
+        return fill(candidates, null, null);
+    }
+
+    /**
+     * @param fallbackLat · fallbackLng 출발 좌표를 잊었을 때(서버를 다시 켠 뒤 옛 안내를 열 때) 대신 쓸 좌표.
+     *        부모님 화면은 등록된 집 위치, 추천 조회는 기록에 남은 좌표(소수 3자리 = 수십 m 오차)를 넘긴다. 없으면 null
+     */
+    public <T extends List<CandidateResponseDto>> T fill(T candidates, Number fallbackLat, Number fallbackLng) {
         if (!kakaoRouteClient.enabled()) {
             return candidates;
+        }
+        if (fallbackLat != null && fallbackLng != null) {
+            for (CandidateResponseDto c : candidates) {
+                if (c.getRunId() != null) {
+                    starts.putIfAbsent(c.getRunId(), new double[]{fallbackLat.doubleValue(), fallbackLng.doubleValue()});
+                }
+            }
         }
         for (CandidateResponseDto c : candidates) {
             if (c.getDecisionCode() != DecisionCode.SELECTED || c.getRunId() == null) {

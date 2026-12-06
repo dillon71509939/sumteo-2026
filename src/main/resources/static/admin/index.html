@@ -51,7 +51,7 @@ dialog.addEventListener('click', ev => { if (ev.target === dialog) dialog.close(
 
 async function start() {
   stopWatch(); stopWatch = () => {};   // 로그아웃 · 로그인 만료 때 자동 새로 고침이 계속 돌면 로그인 칸이 15초마다 지워진다
-  if (TOKENS.access && TOKENS.role !== 'ADMIN') return location.replace('/app/');   // 보호자로 로그인한 채 들어오면 보호자 화면으로
+  if (!TOKENS.access || TOKENS.role !== 'ADMIN') return location.replace('/app/');   // 로그인 화면은 하나(/app/). 로그인 전이거나 보호자 계정이면 그쪽으로
   const loggedIn = !!TOKENS.access && TOKENS.role === 'ADMIN';
   document.body.classList.toggle('signed-in', loggedIn);
   nav.classList.toggle('hidden', !loggedIn);

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>숨터 · 보호자</title>
+<title>숨터</title>
 <link rel="stylesheet" href="/common.css">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
 <header class="topbar"><div class="inner">
-  <a class="brand" href="#/"><i class="shelter-mark" aria-hidden="true"></i>숨터 <small>보호자</small></a>
+  <a class="brand" href="#/"><i class="shelter-mark" aria-hidden="true"></i>숨터 <small id="roleTag" hidden>보호자</small></a>
   <span class="grow muted small" id="who"></span>
   <nav class="tabs hidden" id="nav" aria-label="보호자 메뉴">
     <button data-go="#/"><i class="nav-icon icon-user" aria-hidden="true"></i>부모님</button>
@@ -53,6 +53,8 @@ async function render() {
     else b.removeAttribute('aria-current');
   });
   document.getElementById('who').textContent = loggedIn ? TOKENS.name + ' 님' : '';
+  document.getElementById('roleTag').hidden = !loggedIn;   // 로그인 전에는 보호자·관리자 공통 화면이라 역할을 적지 않는다
+  document.title = loggedIn ? '숨터 · 보호자' : '숨터';
   stopWatch(); stopWatch = () => {};
   clear(view);
   if (loggedIn && TOKENS.role === 'ADMIN') return location.replace('/admin/');   // 관리자 계정은 보호자 화면을 쓰지 않는다

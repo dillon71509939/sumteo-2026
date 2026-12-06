@@ -1,5 +1,7 @@
 # main 에 올라오면: jar 빌드 → Docker 이미지 → GitHub 패키지 저장소(GHCR)에 올린다.
-# 다른 브랜치에 올라오면: jar 빌드까지만 한다 (합치기 전에 빌드가 되는지 확인. 서버에는 아무 영향이 없다).
+# 다른 브랜치에 올라오면: jar 빌드와 점검까지만 한다 (합치기 전에 확인. 서버에는 아무 영향이 없다).
+# 점검: 빈 MySQL 에 database/ 의 SQL 을 넣고 jar 를 실제로 띄운 뒤 checker/SumteoCheck.java 를 돌린다.
+#       서버가 뜨지 않거나 점검에 실패가 하나라도 있으면 여기서 멈추므로, 고장 난 이미지는 NAS 로 가지 않는다.
 # NAS 의 Watchtower 가 몇 분마다 새 이미지를 확인해 숨터(api)만 다시 켠다.
 # 비밀 값은 여기 없다 — 키·비밀번호는 NAS 의 .env 에만 있다.
 name: build-and-publish
@@ -16,6 +18,16 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
+    services:
+      mysql:                       # 점검용 임시 DB — 이 실행이 끝나면 사라진다 (비밀번호도 여기서만 쓰는 값)
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-root
+          TZ: Asia/Seoul
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-only-root --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=30
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +42,24 @@ jobs:
           chmod +x gradlew
           ./gradlew bootJar --no-daemon
           cp build/libs/*-SNAPSHOT.jar app.jar
+
+      - name: 서버를 실제로 띄워 점검 (MySQL + jar + 점검 프로그램)
+        env:
+          TZ: Asia/Seoul
+          DB_URL: jdbc:mysql://127.0.0.1:3306/sumteo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=true&useSSL=false
+          DB_USERNAME: root
+          DB_PASSWORD: ci-only-root
+          SUMTEO_DEMO_RECOMMEND_TIME: "14:00"   # 쉼터 "지금 열림" 판정을 낮 시각으로 고정 (밤에 돌려도 같은 결과)
+        run: |
+          for f in database/00_create_db.sql database/01_schema.sql database/02_seed.sql; do
+            mysql -h127.0.0.1 -uroot -pci-only-root --default-character-set=utf8mb4 < "$f"
+          done
+          java -jar app.jar > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://localhost:8080/health > /dev/null && break; sleep 2; done
+          curl -fs http://localhost:8080/health || { echo "서버가 뜨지 않았습니다"; tail -80 server.log; exit 1; }
+          echo
+          java checker/SumteoCheck.java | tee check.log
+          grep -q "결과: 통과 [0-9]* · 실패 0$" check.log || { echo "점검 실패 — 서버 로그 끝부분:"; tail -60 server.log; exit 1; }
 
       - name: GHCR 로그인
         if: github.ref == 'refs/heads/main'

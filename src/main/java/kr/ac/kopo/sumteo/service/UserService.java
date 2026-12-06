@@ -11,10 +11,13 @@ import kr.ac.kopo.sumteo.dto.user.UpdatePushTokenResponseDto;
 import kr.ac.kopo.sumteo.error.ErrorCode;
 import kr.ac.kopo.sumteo.error.exception.UserException;
 import kr.ac.kopo.sumteo.repository.AppUserRepository;
+import kr.ac.kopo.sumteo.util.TextUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /** 회원가입 · 아이디 중복 확인 · 내 정보 · 앱 알림 토큰 (API 명세서 4~6번 + 12/5 추가한 중복 확인) */
 @Service
@@ -45,11 +48,16 @@ public class UserService {
         if (containsPhone(request.pwd(), request.phone())) {
             throw new UserException(ErrorCode.INVALID_REQUEST, "pwd: 비밀번호에 전화번호를 넣을 수 없습니다.");
         }
+        // 한 전화번호로는 계정 하나만. 어떻게 치든 010-0000-0000 모양으로 맞춘 뒤 비교하고, 그 모양으로 저장한다
+        String phone = TextUtil.normalizePhone(request.phone());
+        if (appUserRepository.existsByPhoneIn(List.of(phone, phone.replace("-", "")))) {
+            throw new UserException(ErrorCode.DUPLICATED_PHONE);
+        }
         AppUser user = AppUser.builder()
                 .loginId(request.userId())
                 .passwordHash(encoder.encode(request.pwd()))
                 .displayName(request.displayName())
-                .phone(request.phone())
+                .phone(phone)
                 .role(Role.GUARDIAN)
                 .build();
         appUserRepository.save(user);

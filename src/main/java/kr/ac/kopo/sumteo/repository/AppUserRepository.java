@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
 
 public interface AppUserRepository extends JpaRepository<AppUser, Long> {
@@ -18,6 +19,9 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     Optional<AppUser> findByLoginId(String loginId);
 
     boolean existsByLoginId(String loginId);
+
+    /** 이 전화번호로 이미 가입한 계정이 있는가. 예전 계정은 - 없이 저장된 것도 있어 두 모양을 함께 넘긴다 */
+    boolean existsByPhoneIn(Collection<String> phones);
 
     @Query("""
             SELECT u FROM AppUser u

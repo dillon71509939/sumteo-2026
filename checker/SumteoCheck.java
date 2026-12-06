@@ -434,7 +434,10 @@ public class SumteoCheck {
     }
 
     static String signup(String userId, String name) {
-        return "{\"userId\":\"" + userId + "\",\"pwd\":\"Check1234!\",\"displayName\":\"" + name + "\",\"phone\":\"010-1234-5678\"}";
+        // 한 전화번호로는 계정 하나만 만들 수 있다 → 아이디(g1_… · g2_…)의 숫자와 실행 표식으로 번호를 달리한다
+        String n = userId.substring(1, 2);
+        String phone = "010-" + n + TAG.substring(0, 3) + "-" + TAG.substring(3) + n;
+        return "{\"userId\":\"" + userId + "\",\"pwd\":\"Check1234!\",\"displayName\":\"" + name + "\",\"phone\":\"" + phone + "\"}";
     }
 
     static String elder(String name, String phone, long regionId, String lat, String lng, boolean consent) {

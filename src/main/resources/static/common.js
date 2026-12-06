@@ -189,25 +189,94 @@ function every15s(work) {
   return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
 }
 
-// ---------------------------------------------------------------- 지도 (Leaflet 이 불러와졌을 때만)
-/** 지도를 그린다. 인터넷이 막혀 Leaflet 을 못 불러오면 null — 화면은 목록만으로도 쓸 수 있게 만든다. */
-function drawMap(container, center, shelters, onPick) {
-  if (!window.L) { container.replaceChildren(el('p', { class: 'muted' }, '지도를 불러오지 못했어요. 아래 목록으로 안내합니다.')); return null; }
+// ---------------------------------------------------------------- 지도 (카카오맵 → 안 되면 Leaflet)
+/**
+ * 지도를 하나 연다. 카카오맵(config.js 의 JavaScript 키)을 먼저 쓰고, 못 불러오면 Leaflet + OpenStreetMap 으로 그린다.
+ * 카카오맵은 카카오 개발자 사이트에 등록한 주소에서만 뜬다 → 등록하지 않은 주소(다른 PC 의 localhost 등)에서는 저절로 Leaflet 이 된다.
+ * 두 지도의 쓰는 법이 달라서, 화면 코드는 아래 여덟 가지 동작만 쓴다. 좌표는 언제나 [위도, 경도], 확대 단계는 Leaflet 기준(클수록 가깝다).
+ *   view(점, 단계) · zoom() · fit(점들) · resize() · onClick((위도, 경도) => …)
+ *   marker(점, { draggable, opacity, popup }) → { move(점), onClick(fn), onDragEnd((위도, 경도) => …) }
+ *   circle(점, 반경m, 색, 채움, popup) → { show(true/false) }       dot(점, 설명) — 기준 위치의 파란 점
+ * @returns 지도를 하나도 못 불러오면 null — 화면은 목록만으로도 쓸 수 있게 만든다
+ */
+async function openMap(container, center, zoom, options) {
+  let useKakao = false;
+  if (addressSearchEnabled()) { try { await loadKakao(); useKakao = true; } catch (e) { /* 아래에서 Leaflet */ } }
+  if (!useKakao && !window.L) return null;
   container.replaceChildren();
-  const map = L.map(container, { zoomControl: true }).setView(center || [37.4563, 126.7052], 16);
+  if (useKakao) {
+    const K = kakao.maps, at = p => new K.LatLng(+p[0], +p[1]), level = z => Math.min(14, Math.max(1, 19 - z));
+    const map = new K.Map(container, { center: at(center), level: level(zoom) });
+    map.addControl(new K.ZoomControl(), K.ControlPosition.RIGHT);
+    const info = new K.InfoWindow({ removable: true });
+    const say = (p, node) => { info.setContent(el('div', { class: 'map-popup' }, node)); info.setPosition(at(p)); info.open(map); };
+    return {
+      engine: 'kakao',
+      view: (p, z) => { map.setLevel(level(z)); map.setCenter(at(p)); },
+      zoom: () => 19 - map.getLevel(),
+      fit: points => { const b = new K.LatLngBounds(); points.forEach(p => b.extend(at(p))); map.setBounds(b, 30, 30, 30, 30); },
+      resize: () => { const c = map.getCenter(); map.relayout(); map.setCenter(c); },
+      onClick: fn => K.event.addListener(map, 'click', ev => fn(ev.latLng.getLat(), ev.latLng.getLng())),
+      marker: (p, o = {}) => {
+        const m = new K.Marker({ position: at(p), map, draggable: !!o.draggable, opacity: o.opacity ?? 1 });
+        if (o.popup) K.event.addListener(m, 'click', () => { const q = m.getPosition(); say([q.getLat(), q.getLng()], o.popup()); });
+        return { move: q => m.setPosition(at(q)), onClick: fn => K.event.addListener(m, 'click', fn),
+          onDragEnd: fn => K.event.addListener(m, 'dragend', () => { const q = m.getPosition(); fn(q.getLat(), q.getLng()); }) };
+      },
+      circle: (p, radius, color, fill, popup) => {
+        const c = new K.Circle({ center: at(p), radius, strokeWeight: 1, strokeColor: color, strokeOpacity: 0.9, fillColor: color, fillOpacity: fill });
+        K.event.addListener(c, 'click', () => say(p, popup()));
+        return { show: on => c.setMap(on ? map : null) };
+      },
+      dot: (p, text) => { new K.CustomOverlay({ map, position: at(p), content: el('div', { class: 'map-dot', title: text }), zIndex: 3 }); },
+    };
+  }
+  const map = L.map(container, { preferCanvas: !!(options && options.many) }).setView(center, zoom);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  setTimeout(() => map.invalidateSize(), 50);
+  return {
+    engine: 'leaflet',
+    view: (p, z) => map.setView(p, z),
+    zoom: () => map.getZoom(),
+    fit: points => map.fitBounds(points, { padding: [30, 30] }),
+    resize: () => map.invalidateSize(),
+    onClick: fn => map.on('click', ev => fn(ev.latlng.lat, ev.latlng.lng)),
+    marker: (p, o = {}) => {
+      const m = L.marker(p, { draggable: !!o.draggable, opacity: o.opacity ?? 1 }).addTo(map);
+      if (o.popup) m.bindPopup(() => o.popup());
+      return { move: q => m.setLatLng(q), onClick: fn => m.on('click', fn),
+        onDragEnd: fn => m.on('dragend', () => { const q = m.getLatLng(); fn(q.lat, q.lng); }) };
+    },
+    circle: (p, radius, color, fill, popup) => {
+      const c = L.circle(p, { radius, color, weight: 1, fillColor: color, fillOpacity: fill }).bindPopup(() => popup());
+      return { show: on => on ? c.addTo(map) : c.remove() };
+    },
+    dot: (p, text) => { L.circleMarker(p, { radius: 9, color: '#0b5cad', fillColor: '#0b5cad', fillOpacity: 0.9 }).addTo(map).bindPopup(el('span', {}, text)); },
+  };
+}
+
+/** 걸어서 몇 분: 직선거리 × 1.3(길은 돌아간다) ÷ 분속 48m(어르신 걸음, 초속 0.8m). 360m → 약 10분. 어림값이다 */
+const walkMinutes = meters => Math.max(1, Math.ceil(meters * 1.3 / 48));
+
+/** 카카오맵 길찾기 주소 — 도착지만 넣는다. 출발지는 카카오맵이 그 휴대폰의 현재 위치로 잡는다 (집 좌표를 주소에 싣지 않는다) */
+const routeLink = s => 'https://map.kakao.com/link/to/' + encodeURIComponent(String(s.shelterName).replace(/[,\/]/g, ' ')) + ',' + s.latitude + ',' + s.longitude;
+const routeButton = s => el('a', { class: 'btn ghost', href: routeLink(s), target: '_blank', rel: 'noopener' }, '길찾기 (카카오맵)');
+
+/** 추천 결과 지도: 기준 위치(파란 점) + 후보 쉼터. 추천된 곳은 진하게, 빠진 곳은 흐리게 */
+async function drawMap(container, center, shelters, onPick) {
+  const kit = await openMap(container, center || [37.4563, 126.7052], 16);
+  if (!kit) { container.replaceChildren(el('p', { class: 'muted' }, '지도를 불러오지 못했어요. 아래 목록으로 안내합니다.')); return null; }
   const points = [];
-  if (center) { L.circleMarker(center, { radius: 9, color: '#0b5cad', fillColor: '#0b5cad', fillOpacity: 0.9 }).addTo(map).bindPopup(el('span', {}, '기준 위치')); points.push(center); }
+  if (center) { kit.dot(center, '기준 위치'); points.push(center); }
   shelters.forEach((s, i) => {
     const selected = s.decisionCode === 'SELECTED';
-    const marker = L.marker([s.latitude, s.longitude], { opacity: selected ? 1 : 0.45 }).addTo(map)
-      .bindPopup(el('span', {}, (selected ? s.rankNo + '. ' : '') + s.shelterName)); // 글자로만 넣는다 (쉼터 이름은 외부 데이터)
-    if (onPick) marker.on('click', () => onPick(i));
+    const marker = kit.marker([s.latitude, s.longitude], { opacity: selected ? 1 : 0.45,
+      popup: () => el('span', {}, (selected ? s.rankNo + '. ' : '') + s.shelterName) });   // 글자로만 넣는다 (쉼터 이름은 외부 데이터)
+    if (onPick) marker.onClick(() => onPick(i));
     if (selected) points.push([s.latitude, s.longitude]);
   });
-  if (points.length > 1) map.fitBounds(points, { padding: [30, 30], maxZoom: 17 });
-  setTimeout(() => map.invalidateSize(), 50);
-  return map;
+  if (points.length > 1) kit.fit(points);
+  return kit;
 }
 
 /** 인천 군·구의 대략적인 가운데 (집 위치를 고르는 지도가 처음 보여 줄 곳. 정확한 값일 필요는 없다) */
@@ -220,26 +289,26 @@ const REGION_CENTER = {
 /**
  * 집 위치를 고르는 지도. 지도를 누르면(또는 표시를 끌면) onPick(위도, 경도) 를 부른다.
  * @param point 이미 정해진 위치 [위도, 경도] 또는 null   @param fallback 위치가 없을 때 보여 줄 곳
- * @returns move(위도, 경도) — 밖에서 표시를 옮길 때 쓴다. 지도를 못 불러왔으면 null
+ * @returns { move(위도, 경도, 그쪽으로 옮길지), show(가운데) } — 밖에서 표시를 옮길 때 쓴다
  */
 function pickMap(container, point, fallback, onPick) {
-  if (!window.L) { container.replaceChildren(el('p', { class: 'muted small' }, '지도를 불러오지 못했어요. 아래 "좌표 직접 입력"을 이용해 주세요.')); return null; }
-  container.replaceChildren();
-  const map = L.map(container).setView(point || fallback, point ? 17 : 14);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-  let marker = null;
+  let kit = null, marker = null, wanted = point;   // 지도가 열리기 전에 move() 가 불리면 wanted 에 적어 두었다가 열린 뒤 찍는다
   const move = (lat, lng, recenter) => {
-    if (!marker) {
-      marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-      marker.on('dragend', () => { const p = marker.getLatLng(); onPick(p.lat, p.lng); });
-    } else marker.setLatLng([lat, lng]);
-    if (recenter) map.setView([lat, lng], Math.max(map.getZoom(), 16));
+    wanted = [lat, lng];
+    if (!kit) return;
+    if (!marker) { marker = kit.marker([lat, lng], { draggable: true }); marker.onDragEnd(onPick); }
+    else marker.move([lat, lng]);
+    if (recenter) kit.view([lat, lng], Math.max(kit.zoom(), 16));
   };
-  if (point) move(point[0], point[1]);
-  map.on('click', ev => { move(ev.latlng.lat, ev.latlng.lng); onPick(ev.latlng.lat, ev.latlng.lng); });
-  // 접혀 있던 영역(정보 수정)이 펼쳐지면 지도 상자의 크기가 바뀐다 → 그때 지도를 다시 맞춘다
-  new ResizeObserver(() => map.invalidateSize()).observe(container);
-  return { move, show: center => map.setView(center, 14) };
+  openMap(container, point || fallback, point ? 17 : 14).then(opened => {
+    if (!opened) { container.replaceChildren(el('p', { class: 'muted small' }, '지도를 불러오지 못했어요. "주소로 찾기"나 "지금 내 위치"를 이용해 주세요.')); return; }
+    kit = opened;
+    if (wanted) move(wanted[0], wanted[1]);
+    kit.onClick((lat, lng) => { move(lat, lng); onPick(lat, lng); });
+    // 접혀 있던 영역(정보 수정)이 펼쳐지면 지도 상자의 크기가 바뀐다 → 그때 지도를 다시 맞춘다
+    new ResizeObserver(() => kit.resize()).observe(container);
+  });
+  return { move, show: center => { if (kit) kit.view(center, 14); } };
 }
 
 // ================================================================ 주소 검색 (도로명 · 지번 → 위도 · 경도)
@@ -255,8 +324,19 @@ function loadScript(src) {
   });
 }
 
-/** "주소로 찾기"를 쓸 수 있는가 (config.js 에 카카오 JavaScript 키가 있는가) */
+/** 카카오 지도 · "주소로 찾기"를 쓸 수 있는가 (config.js 에 카카오 JavaScript 키가 있는가) */
 const addressSearchEnabled = () => !!(window.SUMTEO_CONFIG && window.SUMTEO_CONFIG.kakaoJsKey);
+
+/** 카카오 지도 SDK 를 한 번만 불러온다 (지도 + 주소→좌표 변환). 등록되지 않은 주소에서 열면 실패한다 */
+let kakaoReady = null;
+function loadKakao() {
+  if (!kakaoReady) {
+    kakaoReady = loadScript(`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${window.SUMTEO_CONFIG.kakaoJsKey}&libraries=services&autoload=false`)
+      .then(() => new Promise(resolve => kakao.maps.load(resolve)));
+    kakaoReady.catch(() => { kakaoReady = null; });
+  }
+  return kakaoReady;
+}
 
 /**
  * 주소 검색 창을 box 안에 띄운다. 주소를 고르면 좌표로 바꿔 onFound 에 넘긴다.
@@ -268,8 +348,7 @@ const addressSearchEnabled = () => !!(window.SUMTEO_CONFIG && window.SUMTEO_CONF
 async function openAddressSearch(box, onFound) {
   try {
     await loadScript('https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js');
-    await loadScript(`https://dapi.kakao.com/v2/maps/sdk.js?appkey=${window.SUMTEO_CONFIG.kakaoJsKey}&libraries=services&autoload=false`);
-    await new Promise(resolve => kakao.maps.load(resolve));
+    await loadKakao();
   } catch (e) {
     return toast('주소 검색을 불러오지 못했어요. 지도에서 골라 주세요.', true);
   }

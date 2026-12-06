@@ -42,6 +42,7 @@ import java.util.List;
 
 /**
  * F7 쉼터 선택: 반경 안 · 지금 열림 · 회원제 아님 → 가까운 순 최대 3곳. 빠진 곳도 이유와 함께 남긴다(#13).
+ * 누구나 갈 수 있는 곳이 하나도 없으면, 반경 안의 회원제(경로당)를 "조건부"로 안내한다 (아래 8).
  *
  * 판정 순서 (위에서 걸리면 아래는 보지 않는다)
  *   1) 좌표 미확인(SUSPECT)       → UNVERIFIED / COORDINATE_SUSPECT
@@ -51,6 +52,9 @@ import java.util.List;
  *   5) 지금 닫혀 있음             → EXCLUDED   / CLOSED_AT_WINDOW
  *   6) 이용 조건 미상             → UNVERIFIED / ELIGIBILITY_UNKNOWN
  *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT
+ *   8) 7)이 한 곳도 없을 때만: 3)에서 빠진 회원제 가운데 "지금 닫힌 것이 확인된 곳"을 뺀 나머지를 가까운 순 1~3위로 올린다.
+ *      decision = SELECTED 이지만 reason_codes 에 MEMBER_ONLY(운영시간을 모르면 ,HOURS_UNKNOWN 도)가 남는다 = 조건부 안내.
+ *      안내문과 화면은 "회원이 아니면 이용이 어려울 수 있어요"를 함께 알린다. 표·칸은 그대로다 (DDL 변경 없음).
  *
  * 미세먼지(PM)는 쉼터 없이 주의 안내만 하므로 이 서비스를 부르지 않는다 (guidance_case.mode = CAUTION).
  */
@@ -61,8 +65,11 @@ public class RecommendationService {
 
     private static final int MAX_SELECTED = 3;
 
-    /** 추천된 쉼터 1곳 — 안내문에 넣을 사실(이름·거리·마감 시각) */
-    public record Selected(Long shelterId, String name, int distanceM, int rank, LocalTime closesAt) {
+    /**
+     * 추천된 쉼터 1곳 — 안내문에 넣을 사실(이름·거리·마감 시각).
+     * conditional = 회원제라 조건부로 안내하는 곳 (closesAt 은 운영시간을 모르면 null)
+     */
+    public record Selected(Long shelterId, String name, int distanceM, int rank, LocalTime closesAt, boolean conditional) {
     }
 
     /** 추천 1회의 결과 */
@@ -70,7 +77,14 @@ public class RecommendationService {
     }
 
     /** 판정 중에만 쓰는 메모: 쉼터 1곳을 어떻게 봤나 */
-    private record Evaluation(Shelter shelter, int distanceM, DecisionCode decision, ReasonCode reason, LocalTime closes) {
+    private record Evaluation(Shelter shelter, int distanceM, DecisionCode decision, String reasons, LocalTime closes) {
+        Evaluation(Shelter shelter, int distanceM, DecisionCode decision, ReasonCode reason, LocalTime closes) {
+            this(shelter, distanceM, decision, reason == null ? null : reason.name(), closes);
+        }
+
+        boolean memberOnly() {
+            return ReasonCode.MEMBER_ONLY.name().equals(reasons);
+        }
     }
 
     private final ShelterRepository shelterRepository;
@@ -126,6 +140,11 @@ public class RecommendationService {
         }
         evaluations.sort(Comparator.comparingInt(Evaluation::distanceM));
 
+        // ①-2 누구나 갈 수 있는 곳이 하나도 없으면 회원제를 조건부로 올린다 (판정 순서 8)
+        if (evaluations.stream().noneMatch(e -> e.decision() == DecisionCode.SELECTED)) {
+            evaluations.replaceAll(e -> e.memberOnly() ? conditional(e, now, riskType, warning) : e);
+        }
+
         // ② 결과 코드: 추천 있음 FOUND / 추천은 없고 "미확인"이 있음 DATA_UNKNOWN / 아무것도 없음 NONE
         boolean anySelected = evaluations.stream().anyMatch(e -> e.decision() == DecisionCode.SELECTED);
         boolean anyUnverified = evaluations.stream().anyMatch(e -> e.decision() == DecisionCode.UNVERIFIED);
@@ -152,14 +171,14 @@ public class RecommendationService {
         for (Evaluation e : evaluations) {   // 가까운 순으로 돌면서 통과한 곳에 1·2·3위를 준다
             Integer rankNo = null;
             DecisionCode decision = e.decision();
-            ReasonCode reason = e.reason();
+            String reasons = e.reasons();
             if (decision == DecisionCode.SELECTED) {
                 if (rank < MAX_SELECTED) {
                     rankNo = ++rank;
-                    selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes()));
+                    selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes(), reasons != null));
                 } else {
                     decision = DecisionCode.EXCLUDED;
-                    reason = ReasonCode.OVER_LIMIT;
+                    reasons = reasons == null ? ReasonCode.OVER_LIMIT.name() : reasons;   // 조건부로 올리려던 4번째부터는 원래 사유(MEMBER_ONLY)로 남긴다
                 }
             }
             candidateEvaluationRepository.save(CandidateEvaluation.builder()
@@ -168,7 +187,7 @@ public class RecommendationService {
                     .rankNo(rankNo)
                     .decisionCode(decision)
                     .distanceM(e.distanceM())
-                    .reasonCodes(reason == null ? null : reason.name())
+                    .reasonCodes(reasons)
                     .build());
         }
         return new Result(run, selected);
@@ -195,7 +214,17 @@ public class RecommendationService {
         if (shelter.getEligibilityCode() == EligibilityCode.UNKNOWN) {
             return new Evaluation(shelter, distance, DecisionCode.UNVERIFIED, ReasonCode.ELIGIBILITY_UNKNOWN, null);
         }
-        return new Evaluation(shelter, distance, DecisionCode.SELECTED, null, hours.closes());
+        return new Evaluation(shelter, distance, DecisionCode.SELECTED, (String) null, hours.closes());
+    }
+
+    /** 회원제라 빠진 곳을 조건부 추천으로 바꾼다. 지금 닫힌 것이 확인된 곳은 그대로 둔다 */
+    private Evaluation conditional(Evaluation e, LocalDateTime now, RiskType riskType, boolean warning) {
+        ShelterScheduleService.Hours hours = shelterScheduleService.hours(e.shelter().getShelterId(), now.toLocalDate(), riskType, warning);
+        if (hours.known() && !hours.openAt(now.toLocalTime())) {
+            return e;
+        }
+        String reasons = hours.known() ? ReasonCode.MEMBER_ONLY.name() : ReasonCode.MEMBER_ONLY.name() + "," + ReasonCode.HOURS_UNKNOWN.name();
+        return new Evaluation(e.shelter(), e.distanceM(), DecisionCode.SELECTED, reasons, hours.known() ? hours.closes() : null);
     }
 
     // =====================================================================================
@@ -239,7 +268,7 @@ public class RecommendationService {
     /** 저장된 추천에서 추천된 곳을 안내문용 값으로 (안내문 미리보기) */
     public List<Selected> selectedOf(RecommendationRun run) {
         return selectedCandidatesOf(run).stream()
-                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt()))
+                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt(), c.isConditional()))
                 .toList();
     }
 

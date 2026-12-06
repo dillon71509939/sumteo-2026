@@ -315,3 +315,8 @@ dialog .body { padding: 20px; }
   .profile-tile { width: 36px; height: 36px; }
   .family-person h2 { font-size: 20px; }
 }
+
+/* 지도 (카카오맵 · Leaflet 공통) */
+.map-popup { padding: 8px 12px; white-space: nowrap; font-size: 14px; line-height: 1.5; }
+.map-dot { width: 18px; height: 18px; border-radius: 50%; background: #0b5cad; border: 3px solid #fff; box-shadow: 0 0 0 1px #0b5cad; }
+.legend-dot.maybe { background: rgba(201, 122, 16, .3); border-color: #c97a10; }

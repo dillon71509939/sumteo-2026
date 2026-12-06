@@ -300,6 +300,14 @@ public class SumteoCheck {
         expect(call("GET", "/recommendations/" + runId, g1Token, null), 200, "\"locationSource\":\"REGISTERED\"", "추천 기록 조회");
         expect(call("GET", "/recommendations/" + runId, daughterToken, null), 403, "FORBIDDEN_ACCESS", "남의 추천 기록 → 403");
         expect(call("POST", "/recommendations", g1Token, "{\"elderId\":" + elderId + ",\"riskType\":\"PM\"}"), 400, "NO_SHELTER_FOR_RISK_TYPE", "미세먼지는 쉼터 추천 없음 → 400");
+        // 누구나 갈 수 있는 쉼터가 없고 경로당만 가까운 곳 → 경로당을 조건부로 안내 (낮에만 참: 경로당이 10~17시)
+        Res nearElderly = call("POST", "/recommendations", g1Token, "{\"elderId\":" + elderId + ",\"riskType\":\"HEAT\",\"lat\":37.5080,\"lng\":126.7225}");
+        expect(nearElderly, 200, "\"runId\"", "경로당 옆에서 추천 미리보기");
+        if (nearElderly.body().contains("\"decisionCode\":\"SELECTED\"")) {
+            expect(nearElderly, 200, "\"conditional\":true", "공개 쉼터가 없으면 회원제 경로당을 조건부로 안내 (conditional)");
+        } else {
+            System.out.println("  [-]  지금은 경로당이 닫힌 시각이라 조건부 안내 점검을 건너뜀");
+        }
         expect(call("POST", "/messages/compose", adminToken, "{\"caseId\":" + caseId + ",\"audience\":\"ELDER\",\"type\":\"FIRST\"}"), 200, "[숨터]", "안내문 미리보기");
         expect(call("POST", "/messages/compose", g1Token, "{\"caseId\":" + caseId + "}"), 403, "PERMISSION_DENIED", "보호자가 안내문 미리보기 → 403");
         Res sent = call("GET", "/notifications?caseId=" + caseId, g1Token, null);

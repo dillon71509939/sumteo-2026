@@ -26,6 +26,7 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/config.js"></script>
 <script src="/common.js"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
@@ -227,8 +228,8 @@ async function showCaseDialog(caseId, refresh) {
     el('p', { class: 'muted small' }, `${c.regionName} · 상태 ${label('caseStatus', c.caseStatus)} · 위험 버전 ${c.riskRevision} · 방식 ${c.mode === 'SHELTER' ? '쉼터 안내' : '주의 안내'} · 문자 ${when(c.sentAt)} · 열람 ${when(c.openedAt)} · 2차 ${when(c.escalatedAt)} · 종료 ${when(c.closedAt)}`),
     el('h3', {}, '쉼터 추천 (F7)' + (rec ? ' — ' + label('resultCode', rec.resultCode) : '')),
     rec ? table(['순위', '쉼터', '거리', '판정', '이유', '마감'], rec.candidates.map(k => [k.rankNo ?? '-', k.shelterName, k.distanceM + 'm',
-      badge(label('decision', k.decisionCode), k.decisionCode === 'SELECTED' ? 'good' : k.decisionCode === 'UNVERIFIED' ? 'warn' : ''),
-      k.reasonCodes ? label('reason', k.reasonCodes) : '-', hm(k.closesAt) || '-']), '후보가 없습니다.') : el('p', { class: 'muted' }, '추천을 실행하지 않았습니다 (미세먼지 주의 안내이거나 집 위치 없음).'),
+      badge(k.conditional ? '조건부 추천' : label('decision', k.decisionCode), k.conditional ? 'warn' : k.decisionCode === 'SELECTED' ? 'good' : k.decisionCode === 'UNVERIFIED' ? 'warn' : ''),
+      k.reasonCodes ? k.reasonCodes.split(',').map(r => label('reason', r)).join(' · ') : '-', hm(k.closesAt) || '-']), '후보가 없습니다.') : el('p', { class: 'muted' }, '추천을 실행하지 않았습니다 (미세먼지 주의 안내이거나 집 위치 없음).'),
     el('h3', {}, '발송 (F10)'),
     table(['버전', '받는 사람', '종류', '채널', '상태', '문장', '시도', '내용'], c.deliveries.map(x => ['v' + x.eventRevision, label('recipient', x.recipientType), label('notificationType', x.notificationType),
       label('channel', x.channelCode), deliveryBadge(x.statusCode), label('origin', x.messageOrigin), x.attempts, el('span', { class: 'pre small' }, x.messageSnapshot)]), '발송이 없습니다.'),
@@ -385,47 +386,53 @@ async function showShelters() {
 
 /**
  * 쉼터 지도: 쉼터마다 추천 반경(서버 설정, 걸어갈 수 있다고 보는 거리)의 원을 그린다.
- *   초록 = 추천에 쓰이는 쉼터 (좌표 정상 · 누구나 이용 · 운영시간을 앎)
- *   회색 = 지금 상태로는 추천에서 빠지는 쉼터 (운영시간 미상 · 이용 대상 미상/회원 전용 · 좌표 의심)
- * 초록 원이 닿지 않는 곳에 사는 부모님께는 쉼터를 안내하지 못한다 — 그 빈 곳을 한눈에 보려는 화면.
+ *   초록 = 바로 추천하는 쉼터 (좌표 정상 · 누구나 이용 · 운영시간을 앎)
+ *   주황 = 회원제 경로당. 가까이에 초록이 하나도 없을 때만 "회원이 아니면 어려울 수 있다"는 말과 함께 안내 (RecommendationService 판정 8)
+ *   회색 = 안내하지 않는 쉼터 (이용 대상 미상 · 운영시간 미상 · 좌표 의심)
+ * 초록도 주황도 닿지 않는 곳에 사는 부모님께는 쉼터를 안내하지 못한다 — 그 빈 곳을 한눈에 보려는 화면. 지도는 카카오맵(안 되면 Leaflet).
  */
 async function drawShelterCoverage(box, type) {
   clear(box).append(el('p', { class: 'muted' }, '쉼터 위치를 불러오는 중입니다…'));
   const d = await api('GET', '/shelters/points' + (type ? '?type=' + type : ''));
-  const usable = d.points.filter(p => p.recommendable), others = d.points.filter(p => !p.recommendable);
-  const why = p => [p.coordinateStatus === 'SUSPECT' && '좌표 의심', p.eligibilityCode !== 'OPEN' && '이용 대상 ' + label('eligibility', p.eligibilityCode),
+  const located = p => p.coordinateStatus !== 'SUSPECT';
+  // 세 무리: 초록 = 바로 추천 / 주황 = 회원제라 "공개 쉼터가 없을 때만" 조건부 안내 / 회색 = 안내하지 않음
+  const usable = d.points.filter(p => p.recommendable);
+  const maybe = d.points.filter(p => !p.recommendable && p.eligibilityCode === 'MEMBER_ONLY' && located(p));
+  const off = d.points.filter(p => !p.recommendable && !(p.eligibilityCode === 'MEMBER_ONLY' && located(p)));
+  const why = p => [!located(p) && '좌표 의심', p.eligibilityCode !== 'OPEN' && '이용 대상 ' + label('eligibility', p.eligibilityCode),
     p.hoursStatus === 'UNKNOWN' && '운영시간 미상'].filter(Boolean).join(' · ');
-  const count = test => others.filter(test).length;
-  const reasons = [['회원제', count(p => p.eligibilityCode === 'MEMBER_ONLY')], ['이용 대상 미상', count(p => p.eligibilityCode !== 'OPEN' && p.eligibilityCode !== 'MEMBER_ONLY')],
-    ['운영시간 미상', count(p => p.hoursStatus === 'UNKNOWN')], ['좌표 의심', count(p => p.coordinateStatus === 'SUSPECT')]].filter(([, n]) => n > 0);
+  const count = (list, test) => list.filter(test).length;
+  const reasons = [['이용 대상 미상', count(off, p => p.eligibilityCode === 'UNKNOWN')], ['운영시간 미상', count(off, p => p.hoursStatus === 'UNKNOWN')],
+    ['좌표 의심', count(off, p => !located(p))]].filter(([, n]) => n > 0);
   const HOME = [37.4563, 126.7052];   // 인천시청 근처. 옹진군 섬까지 한 화면에 담으면 본토가 너무 작아진다
-  let map, all;
+  let kit = null;
   const canvas = el('div', { class: 'coverage-map', role: 'application', 'aria-label': '쉼터 위치와 추천 반경 지도' });
-  const showUsable = el('input', { type: 'checkbox', checked: true }), showOthers = el('input', { type: 'checkbox', checked: true });
+  const boxes = [el('input', { type: 'checkbox', checked: true }), el('input', { type: 'checkbox', checked: true }), el('input', { type: 'checkbox', checked: true })];
   clear(box).append(
     el('section', { class: 'card stack' },
-      el('p', {}, el('b', {}, '원 하나 = 쉼터 한 곳에서 걸어갈 수 있다고 보는 거리(반경 ' + d.radiusM + 'm).'),
-        ' 초록 원이 닿지 않는 곳에 사는 부모님께는 특보가 나도 안내할 쉼터가 없습니다.'),
+      el('p', {}, el('b', {}, '원 하나 = 쉼터 한 곳에서 걸어갈 수 있다고 보는 거리(반경 ' + d.radiusM + 'm, 걸어서 약 ' + walkMinutes(d.radiusM) + '분).'),
+        ' 초록 원도 주황 원도 닿지 않는 곳에 사는 부모님께는 특보가 나도 안내할 쉼터가 없습니다.'),
       el('div', { class: 'row' },
-        el('label', { class: 'check' }, showUsable, el('span', { class: 'legend-dot good' }), '추천에 쓰이는 쉼터 ' + usable.length + '곳'),
-        el('label', { class: 'check' }, showOthers, el('span', { class: 'legend-dot off' }), '지금은 추천에서 빠지는 쉼터 ' + others.length + '곳')),
-      el('p', { class: 'small' }, el('b', {}, '빠지는 이유 '), reasons.map(([name, n]) => name + ' ' + n + '곳').join(' · '),
-        el('span', { class: 'muted' }, ' (한 곳에 이유가 여러 개면 각각 셉니다)')),
-      el('div', { class: 'row' }, el('button', { class: 'btn small ghost', type: 'button', onclick: () => map.setView(HOME, 11) }, '인천 본토 보기'),
-        el('button', { class: 'btn small ghost', type: 'button', onclick: () => map.fitBounds(all) }, '섬까지 전체 보기')),
+        el('label', { class: 'check' }, boxes[0], el('span', { class: 'legend-dot good' }), '누구나 이용 — 바로 추천 ' + usable.length + '곳'),
+        el('label', { class: 'check' }, boxes[1], el('span', { class: 'legend-dot maybe' }), '회원제 경로당 — 공개 쉼터가 없을 때만 조건부 안내 ' + maybe.length + '곳'),
+        el('label', { class: 'check' }, boxes[2], el('span', { class: 'legend-dot off' }), '안내하지 않음 ' + off.length + '곳')),
+      el('p', { class: 'small' }, el('b', {}, '주황 가운데 '), '운영시간 미상 ' + count(maybe, p => p.hoursStatus === 'UNKNOWN') + '곳 (안내할 때 "여는 시간 미확인"을 함께 알림)',
+        reasons.length ? el('span', {}, ' · ', el('b', {}, '회색인 이유 '), reasons.map(([name, n]) => name + ' ' + n + '곳').join(' · ')) : null),
+      el('div', { class: 'row' }, el('button', { class: 'btn small ghost', type: 'button', onclick: () => kit && kit.view(HOME, 11) }, '인천 본토 보기'),
+        el('button', { class: 'btn small ghost', type: 'button', onclick: () => kit && kit.fit(d.points.map(p => [+p.latitude, +p.longitude])) }, '섬까지 전체 보기')),
       canvas,
-      el('p', { class: 'small muted' }, '원을 누르면 쉼터 이름과 빠지는 이유가 나옵니다. 특보가 난 시각에 실제로 열려 있는지는 이 지도에 반영되지 않습니다.')));
+      el('p', { class: 'small muted' }, '원을 누르면 쉼터 이름과 상태가 나옵니다. 특보가 난 시각에 실제로 열려 있는지는 이 지도에 반영되지 않습니다.')));
   if (!d.points.length) { canvas.replaceWith(el('p', { class: 'empty-list muted' }, '위치가 있는 쉼터가 없습니다. 데이터 수집에서 쉼터를 먼저 받아 주세요.')); return; }
-  map = L.map(canvas, { preferCanvas: true }).setView(HOME, 11);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-  const layer = (points, color, fill) => L.layerGroup(points.map(p => L.circle([+p.latitude, +p.longitude], { radius: d.radiusM, color, weight: 1, fillColor: color, fillOpacity: fill })
-    .bindPopup(() => el('div', {}, el('b', {}, p.shelterName), el('div', {}, p.regionName + ' · ' + label('shelterType', p.shelterType)),
-      el('div', { class: 'small' }, p.recommendable ? '추천에 쓰임' : '추천에서 빠짐 — ' + why(p))))));
-  const othersLayer = layer(others, '#7d8a86', 0.18).addTo(map), usableLayer = layer(usable, '#12805c', 0.28).addTo(map);
-  all = L.latLngBounds(d.points.map(p => [+p.latitude, +p.longitude])).pad(0.05);
-  showUsable.addEventListener('change', () => showUsable.checked ? usableLayer.addTo(map) : usableLayer.remove());
-  showOthers.addEventListener('change', () => showOthers.checked ? othersLayer.addTo(map) : othersLayer.remove());
-  setTimeout(() => map.invalidateSize(), 0);
+  kit = await openMap(canvas, HOME, 11, { many: true });
+  if (!kit) { canvas.replaceWith(el('p', { class: 'empty-list muted' }, '지도를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.')); return; }
+  const layer = (points, color, fill, state) => points.map(p => kit.circle([+p.latitude, +p.longitude], d.radiusM, color, fill,
+    () => el('div', {}, el('b', {}, p.shelterName), el('div', {}, p.regionName + ' · ' + label('shelterType', p.shelterType)),
+      el('div', { class: 'small' }, state(p)))));
+  const layers = [layer(usable, '#12805c', 0.28, () => '바로 추천'),
+    layer(maybe, '#c97a10', 0.2, p => '조건부 안내 — 회원제' + (p.hoursStatus === 'UNKNOWN' ? ' · 운영시간 미상' : '')),
+    layer(off, '#7d8a86', 0.18, p => '안내하지 않음 — ' + why(p))];
+  [2, 1, 0].forEach(i => layers[i].forEach(c => c.show(true)));   // 회색을 먼저 깔고 초록을 맨 위에
+  boxes.forEach((input, i) => input.addEventListener('change', () => layers[i].forEach(c => c.show(input.checked))));
 }
 
 async function showShelterDialog(id, refresh) {

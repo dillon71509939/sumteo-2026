@@ -12,7 +12,9 @@ import java.time.LocalTime;
  * 후보 쉼터 한 곳의 판정 결과 (앱 미리보기 · 안내 상세 · 부모님 지도가 모두 이 모양을 쓴다).
  * 추천된 곳(SELECTED)에만 rankNo(1~3)와 closesAt(오늘 마감 시각)이 들어 있다.
  * walkDistanceM · walkMinutes = 실제 길 기준 거리와 걸어서 몇 분(카카오 도보 경로). 못 받았으면 null → 화면이 직선거리로 어림한다.
- * conditional = 회원제(경로당)라 "회원이 아니면 이용이 어려울 수 있다"는 말과 함께 안내하는 곳. 이때 closesAt 은 운영시간을 모르면 null.
+ * conditional = 조건부로 안내하는 곳 (바로 추천할 곳이 없어서 올린 곳). closesAt 은 운영시간을 모르면 null.
+ *   memberOnly = false → 누구나 이용 + 운영시간 모름 ("지금 열려 있는지는 확인되지 않았어요")
+ *   memberOnly = true  → 회원제 경로당 ("회원이 아니면 이용이 어려울 수 있어요")
  */
 @Getter
 public class CandidateResponseDto {
@@ -30,6 +32,7 @@ public class CandidateResponseDto {
     private final HoursStatus hoursStatus;
     private final LocalTime closesAt;
     private final boolean conditional;
+    private final boolean memberOnly;
     private final Long runId;
     private Integer walkDistanceM;
     private Integer walkMinutes;
@@ -50,6 +53,7 @@ public class CandidateResponseDto {
         this.hoursStatus = shelter.getHoursStatus();
         this.closesAt = closesAt;
         this.conditional = this.decisionCode == DecisionCode.SELECTED && this.reasonCodes != null;
+        this.memberOnly = this.conditional && this.reasonCodes.contains("MEMBER_ONLY");
         this.runId = evaluation.getRunId();
     }
 

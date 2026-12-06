@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1206e">
+<link rel="stylesheet" href="/common.css?v=1207a">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1206e"></script>
-<script src="/common.js?v=1206e"></script>
+<script src="/config.js?v=1207a"></script>
+<script src="/common.js?v=1207a"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -469,16 +469,19 @@ function shelterResult(d, center) {
   const mapBox = el('div', { class: 'map' });
   const selected = d.candidates.filter(c => c.decisionCode === 'SELECTED');
   const others = d.candidates.filter(c => c.decisionCode !== 'SELECTED');
-  const conditional = selected.length > 0 && selected[0].conditional;   // 공개 쉼터가 없어 회원제 경로당을 대신 안내하는 경우
+  // 조건부 안내: 바로 추천할 곳이 없어 대신 알리는 경우. memberOnly = 회원제 경로당 / 아니면 누구나 이용하지만 여는 시간을 모르는 곳
+  const conditional = selected.length > 0 && selected[0].conditional, memberOnly = conditional && selected[0].memberOnly;
   const box = el('div', { class: 'stack' },
-    el('p', {}, el('b', {}, conditional ? '누구나 갈 수 있는 쉼터는 가까이에 없어요' : label('resultCode', d.resultCode))),
-    conditional && el('p', { class: 'small' }, '대신 가까운 경로당을 알려 드려요. 회원이 아니면 이용이 어려울 수 있으니 전화로 확인해 주세요.'),
+    el('p', {}, el('b', {}, memberOnly ? '누구나 갈 수 있는 쉼터는 가까이에 없어요'
+      : conditional ? '지금 열려 있는 것이 확인된 쉼터는 가까이에 없어요' : label('resultCode', d.resultCode))),
+    conditional && el('p', { class: 'small' }, memberOnly ? '대신 가까운 경로당을 알려 드려요. 회원이 아니면 이용이 어려울 수 있으니 전화로 확인해 주세요.'
+      : '대신 여는 시간이 확인되지 않은 가까운 쉼터를 알려 드려요. 가시기 전에 전화로 확인해 주세요.'),
     mapBox,
     selected.map(c => el('div', { class: 'card accent stack' },
       el('div', { class: 'row between' }, el('b', {}, c.rankNo + '. ' + c.shelterName),
         el('span', { class: 'badge ' + (c.conditional ? 'warn' : 'good') }, walkText(c))),
       el('p', { class: 'muted small' }, (c.address || '') + (c.closesAt ? ' · ' + hm(c.closesAt) + '까지' : '')
-        + (c.conditional ? ' · 회원제' + (c.closesAt ? '' : ' · 여는 시간 미확인') : '')),
+        + (c.conditional ? (c.memberOnly ? ' · 회원제' : '') + (c.closesAt ? '' : ' · 여는 시간 미확인') : '')),
       el('div', {}, routeButton(c)))),
     others.length ? el('details', {}, el('summary', {}, '추천에서 빠진 곳 ' + others.length + '곳과 이유'),
       el('div', { class: 'stack', style: 'margin-top:8px' }, others.map(c => el('div', { class: 'row between small' },

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1206e">
+<link rel="stylesheet" href="/common.css?v=1207a">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1206e"></script>
-<script src="/common.js?v=1206e"></script>
+<script src="/config.js?v=1207a"></script>
+<script src="/common.js?v=1207a"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -387,7 +387,7 @@ async function showShelters() {
 /**
  * 쉼터 지도: 쉼터마다 추천 반경(서버 설정, 걸어갈 수 있다고 보는 거리)의 원을 그린다.
  *   초록 = 바로 추천하는 쉼터 (좌표 정상 · 누구나 이용 · 운영시간을 앎)
- *   주황 = 회원제 경로당. 가까이에 초록이 하나도 없을 때만 "회원이 아니면 어려울 수 있다"는 말과 함께 안내 (RecommendationService 판정 8)
+ *   주황 = 조건부 안내. 가까이에 초록이 하나도 없을 때만: 먼저 누구나 이용 · 운영시간 미상, 그것도 없으면 회원제 경로당 (RecommendationService 판정 8)
  *   회색 = 안내하지 않는 쉼터 (이용 대상 미상 · 운영시간 미상 · 좌표 의심)
  * 초록도 주황도 닿지 않는 곳에 사는 부모님께는 쉼터를 안내하지 못한다 — 그 빈 곳을 한눈에 보려는 화면. 지도는 카카오맵(안 되면 Leaflet).
  */
@@ -397,8 +397,10 @@ async function drawShelterCoverage(box, type) {
   const located = p => p.coordinateStatus !== 'SUSPECT';
   // 세 무리: 초록 = 바로 추천 / 주황 = 회원제라 "공개 쉼터가 없을 때만" 조건부 안내 / 회색 = 안내하지 않음
   const usable = d.points.filter(p => p.recommendable);
-  const maybe = d.points.filter(p => !p.recommendable && p.eligibilityCode === 'MEMBER_ONLY' && located(p));
-  const off = d.points.filter(p => !p.recommendable && !(p.eligibilityCode === 'MEMBER_ONLY' && located(p)));
+  const openUnknown = p => p.eligibilityCode === 'OPEN' && p.hoursStatus === 'UNKNOWN';   // 누구나 이용하지만 운영시간을 모름
+  const isMaybe = p => !p.recommendable && located(p) && (p.eligibilityCode === 'MEMBER_ONLY' || openUnknown(p));
+  const maybe = d.points.filter(isMaybe);
+  const off = d.points.filter(p => !p.recommendable && !isMaybe(p));
   const why = p => [!located(p) && '좌표 의심', p.eligibilityCode !== 'OPEN' && '이용 대상 ' + label('eligibility', p.eligibilityCode),
     p.hoursStatus === 'UNKNOWN' && '운영시간 미상'].filter(Boolean).join(' · ');
   const count = (list, test) => list.filter(test).length;
@@ -414,9 +416,10 @@ async function drawShelterCoverage(box, type) {
         ' 초록 원도 주황 원도 닿지 않는 곳에 사는 부모님께는 특보가 나도 안내할 쉼터가 없습니다.'),
       el('div', { class: 'row' },
         el('label', { class: 'check' }, boxes[0], el('span', { class: 'legend-dot good' }), '누구나 이용 — 바로 추천 ' + usable.length + '곳'),
-        el('label', { class: 'check' }, boxes[1], el('span', { class: 'legend-dot maybe' }), '회원제 경로당 — 공개 쉼터가 없을 때만 조건부 안내 ' + maybe.length + '곳'),
+        el('label', { class: 'check' }, boxes[1], el('span', { class: 'legend-dot maybe' }), '조건부 안내 — 바로 추천할 곳이 없을 때만 ' + maybe.length + '곳'),
         el('label', { class: 'check' }, boxes[2], el('span', { class: 'legend-dot off' }), '안내하지 않음 ' + off.length + '곳')),
-      el('p', { class: 'small' }, el('b', {}, '주황 가운데 '), '운영시간 미상 ' + count(maybe, p => p.hoursStatus === 'UNKNOWN') + '곳 (안내할 때 "여는 시간 미확인"을 함께 알림)',
+      el('p', { class: 'small' }, el('b', {}, '주황 가운데 '), '누구나 이용 · 운영시간 미상 ' + count(maybe, openUnknown) + '곳(먼저 안내) · 회원제 경로당 '
+        + count(maybe, p => p.eligibilityCode === 'MEMBER_ONLY') + '곳(그것도 없을 때)',
         reasons.length ? el('span', {}, ' · ', el('b', {}, '회색인 이유 '), reasons.map(([name, n]) => name + ' ' + n + '곳').join(' · ')) : null),
       el('div', { class: 'row' }, el('button', { class: 'btn small ghost', type: 'button', onclick: () => kit && kit.view(HOME, 11) }, '인천 본토 보기'),
         el('button', { class: 'btn small ghost', type: 'button', onclick: () => kit && kit.fit(d.points.map(p => [+p.latitude, +p.longitude])) }, '섬까지 전체 보기')),
@@ -429,7 +432,7 @@ async function drawShelterCoverage(box, type) {
     () => el('div', {}, el('b', {}, p.shelterName), el('div', {}, p.regionName + ' · ' + label('shelterType', p.shelterType)),
       el('div', { class: 'small' }, state(p)))));
   const layers = [layer(usable, '#12805c', 0.28, () => '바로 추천'),
-    layer(maybe, '#c97a10', 0.2, p => '조건부 안내 — 회원제' + (p.hoursStatus === 'UNKNOWN' ? ' · 운영시간 미상' : '')),
+    layer(maybe, '#c97a10', 0.2, p => '조건부 안내 — ' + (p.eligibilityCode === 'MEMBER_ONLY' ? '회원제' + (p.hoursStatus === 'UNKNOWN' ? ' · 운영시간 미상' : '') : '운영시간 미상')),
     layer(off, '#7d8a86', 0.18, p => '안내하지 않음 — ' + why(p))];
   [2, 1, 0].forEach(i => layers[i].forEach(c => c.show(true)));   // 회색을 먼저 깔고 초록을 맨 위에
   boxes.forEach((input, i) => input.addEventListener('change', () => layers[i].forEach(c => c.show(input.checked))));

@@ -42,7 +42,7 @@ import java.util.List;
 
 /**
  * F7 쉼터 선택: 반경 안 · 지금 열림 · 회원제 아님 → 가까운 순 최대 3곳. 빠진 곳도 이유와 함께 남긴다(#13).
- * 누구나 갈 수 있는 곳이 하나도 없으면, 반경 안의 회원제(경로당)를 "조건부"로 안내한다 (아래 8).
+ * 그런 곳이 하나도 없으면 "조건부"로 안내한다 (아래 8): 먼저 누구나 이용 + 운영시간 모름, 그것도 없으면 회원제(경로당).
  *
  * 판정 순서 (위에서 걸리면 아래는 보지 않는다)
  *   1) 좌표 미확인(SUSPECT)       → UNVERIFIED / COORDINATE_SUSPECT
@@ -52,9 +52,12 @@ import java.util.List;
  *   5) 지금 닫혀 있음             → EXCLUDED   / CLOSED_AT_WINDOW
  *   6) 이용 조건 미상             → UNVERIFIED / ELIGIBILITY_UNKNOWN
  *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT
- *   8) 7)이 한 곳도 없을 때만: 3)에서 빠진 회원제 가운데 "지금 닫힌 것이 확인된 곳"을 뺀 나머지를 가까운 순 1~3위로 올린다.
- *      decision = SELECTED 이지만 reason_codes 에 MEMBER_ONLY(운영시간을 모르면 ,HOURS_UNKNOWN 도)가 남는다 = 조건부 안내.
- *      안내문과 화면은 "회원이 아니면 이용이 어려울 수 있어요"를 함께 알린다. 표·칸은 그대로다 (DDL 변경 없음).
+ *   8) 7)이 한 곳도 없을 때만 조건부로 올린다 (가까운 순 1~3위). decision = SELECTED 이지만 reason_codes 가 남는다 = 조건부 안내.
+ *      8-1) 4)에서 "운영시간 모름"이 된 곳 가운데 누구나 이용할 수 있는 곳 → reason_codes = HOURS_UNKNOWN.
+ *           안내문과 화면은 "지금 열려 있는지는 확인되지 않았어요"를 함께 알린다.
+ *      8-2) 8-1 도 없으면: 3)에서 빠진 회원제 가운데 "지금 닫힌 것이 확인된 곳"을 뺀 나머지 → MEMBER_ONLY(운영시간을 모르면 ,HOURS_UNKNOWN 도).
+ *           "회원이 아니면 이용이 어려울 수 있어요"를 함께 알린다. 더 가깝더라도 회원제보다 누구나 들어갈 수 있는 곳이 먼저다.
+ *      표·칸은 그대로다 (DDL 변경 없음).
  *
  * 미세먼지(PM)는 쉼터 없이 주의 안내만 하므로 이 서비스를 부르지 않는다 (guidance_case.mode = CAUTION).
  */
@@ -67,14 +70,15 @@ public class RecommendationService {
 
     /**
      * 추천된 쉼터 1곳 — 안내문에 넣을 사실(이름·거리·마감 시각).
-     * conditional = 회원제라 조건부로 안내하는 곳 (closesAt 은 운영시간을 모르면 null)
+     * conditional = 조건부로 안내하는 곳 (운영시간을 모르거나 회원제. closesAt 은 운영시간을 모르면 null)
+     * memberOnly = 조건부 가운데 회원제(경로당)인 곳 → "회원이 아니면 이용이 어려울 수 있어요"
      * distanceM = 직선거리. 실제 길 기준 값을 받으면 MessageService 가 withWalk() 로 바꾼 사본을 쓴다 (walkMinutes 가 채워진 것 = 길 기준)
      * lat · lng = 쉼터 좌표 (길 거리를 물을 때 도착지로 쓴다. 안내문에는 넣지 않는다)
      */
     public record Selected(Long shelterId, String name, int distanceM, int rank, LocalTime closesAt, boolean conditional,
-                           double lat, double lng, Integer walkMinutes) {
+                           boolean memberOnly, double lat, double lng, Integer walkMinutes) {
         public Selected withWalk(int walkDistanceM, int minutes) {
-            return new Selected(shelterId, name, walkDistanceM, rank, closesAt, conditional, lat, lng, minutes);
+            return new Selected(shelterId, name, walkDistanceM, rank, closesAt, conditional, memberOnly, lat, lng, minutes);
         }
     }
 
@@ -90,6 +94,11 @@ public class RecommendationService {
 
         boolean memberOnly() {
             return ReasonCode.MEMBER_ONLY.name().equals(reasons);
+        }
+
+        /** 누구나 이용할 수 있고 운영시간만 모르는 곳 (4번에서 "미확인"이 된 곳) */
+        boolean openButHoursUnknown() {
+            return ReasonCode.HOURS_UNKNOWN.name().equals(reasons) && shelter.getEligibilityCode() == EligibilityCode.OPEN;
         }
     }
 
@@ -147,9 +156,16 @@ public class RecommendationService {
         }
         evaluations.sort(Comparator.comparingInt(Evaluation::distanceM));
 
-        // ①-2 누구나 갈 수 있는 곳이 하나도 없으면 회원제를 조건부로 올린다 (판정 순서 8)
+        // ①-2 바로 추천할 곳이 하나도 없으면 조건부로 올린다 (판정 순서 8)
+        //   먼저: 누구나 이용 + 운영시간만 모르는 곳 ("열려 있는지 확인되지 않았어요")
+        //   그것도 없으면: 회원제 경로당 ("회원이 아니면 이용이 어려울 수 있어요")
         if (evaluations.stream().noneMatch(e -> e.decision() == DecisionCode.SELECTED)) {
-            evaluations.replaceAll(e -> e.memberOnly() ? conditional(e, now, riskType, warning) : e);
+            if (evaluations.stream().anyMatch(Evaluation::openButHoursUnknown)) {
+                evaluations.replaceAll(e -> e.openButHoursUnknown()
+                        ? new Evaluation(e.shelter(), e.distanceM(), DecisionCode.SELECTED, e.reasons(), null) : e);
+            } else {
+                evaluations.replaceAll(e -> e.memberOnly() ? conditional(e, now, riskType, warning) : e);
+            }
         }
 
         // ② 결과 코드: 추천 있음 FOUND / 추천은 없고 "미확인"이 있음 DATA_UNKNOWN / 아무것도 없음 NONE
@@ -184,6 +200,7 @@ public class RecommendationService {
                 if (rank < MAX_SELECTED) {
                     rankNo = ++rank;
                     selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes(), reasons != null,
+                            reasons != null && reasons.contains(ReasonCode.MEMBER_ONLY.name()),
                             e.shelter().getLatitude().doubleValue(), e.shelter().getLongitude().doubleValue(), null));
                 } else {
                     decision = DecisionCode.EXCLUDED;
@@ -277,7 +294,7 @@ public class RecommendationService {
     /** 저장된 추천에서 추천된 곳을 안내문용 값으로 (안내문 미리보기) */
     public List<Selected> selectedOf(RecommendationRun run) {
         return selectedCandidatesOf(run).stream()
-                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt(), c.isConditional(),
+                .map(c -> new Selected(c.getShelterId(), c.getShelterName(), c.getDistanceM(), c.getRankNo(), c.getClosesAt(), c.isConditional(), c.isMemberOnly(),
                         c.getLatitude().doubleValue(), c.getLongitude().doubleValue(), null))
                 .toList();
     }

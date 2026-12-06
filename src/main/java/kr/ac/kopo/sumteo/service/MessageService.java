@@ -73,7 +73,7 @@ public class MessageService {
         String link = audience == RecipientType.ELDER && type != NotificationType.LIFTED && facts.token() != null
                 ? webLink(facts.token()) : null;
         String template = template(facts, audience, type, risk, link);
-        // 조건부 안내(회원제 경로당)는 "이용이 어려울 수 있다"는 말이 빠지면 안 되므로 LLM 에 맡기지 않고 기본 문장을 쓴다
+        // 조건부 안내(운영시간 모름 · 회원제 경로당)는 주의 문구가 빠지면 안 되므로 LLM 에 맡기지 않고 기본 문장을 쓴다
         boolean conditional = !facts.selected().isEmpty() && facts.selected().get(0).conditional();
         if (!llmService.enabled() || type == NotificationType.LIFTED || (conditional && type == NotificationType.FIRST)) {
             return new Message(template, Origin.RULE, null);
@@ -157,7 +157,10 @@ public class MessageService {
             }
             StringBuilder sb = new StringBuilder("[숨터] 오늘 ").append(risk).append(TextUtil.josa(risk, "이에요", "예요")).append(".");
             if (shelterMode) {
-                if (nearest != null && nearest.conditional()) {
+                if (nearest != null && nearest.conditional() && !nearest.memberOnly()) {
+                    sb.append(" 집 가까이 ").append(nearest.name()).append(TextUtil.josa(nearest.name(), "이", "가"))
+                            .append(" 있지만, 지금 열려 있는지는 확인되지 않았어요.");
+                } else if (nearest != null && nearest.conditional()) {
                     sb.append(" 누구나 갈 수 있는 쉼터는 가까이에 없어요. 가까운 ").append(nearest.name()).append(TextUtil.josa(nearest.name(), "은", "는"))
                             .append(" 회원이 아니면 이용이 어려울 수 있어요.");
                 } else if (nearest != null) {
@@ -193,7 +196,10 @@ public class MessageService {
         } else {
             sb.append(" ").append(risk).append(TextUtil.josa(risk, "이에요", "예요")).append(".");        // "남동구 미세먼지 나쁨이에요."
         }
-        if (shelterMode && nearest != null && nearest.conditional()) {
+        if (shelterMode && nearest != null && nearest.conditional() && !nearest.memberOnly()) {
+            sb.append(" ").append(who).append(" 댁에서 ").append(howFar(nearest)).append("인 ").append(nearest.name())
+                    .append(TextUtil.josa(nearest.name(), "은", "는")).append(" 지금 열려 있는지 확인되지 않았어요.");
+        } else if (shelterMode && nearest != null && nearest.conditional()) {
             sb.append(" ").append(who).append(" 댁 가까이에는 누구나 갈 수 있는 쉼터가 없어요. ").append(howFar(nearest)).append("인 ")
                     .append(nearest.name()).append(TextUtil.josa(nearest.name(), "은", "는")).append(" 회원이 아니면 이용이 어려울 수 있어요.");
         } else if (shelterMode && nearest != null) {

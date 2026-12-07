@@ -40,6 +40,7 @@ import kr.ac.kopo.sumteo.repository.NotificationDeliveryRepository;
 import kr.ac.kopo.sumteo.repository.RiskEventRepository;
 import kr.ac.kopo.sumteo.repository.ShelterRepository;
 import kr.ac.kopo.sumteo.repository.SourceRecordRepository;
+import kr.ac.kopo.sumteo.util.TextUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -96,15 +97,29 @@ public class AdminService {
         AppUser user = appUserRepository.findForProfileUpdate(userId)
                 .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
         String name = request.displayName().strip();
-        String phone = request.phone() == null || request.phone().isBlank() ? null : request.phone().strip();
+        // 전화번호는 가입 때처럼 010-0000-0000 모양으로 맞춰 저장한다. 보호자는 알림을 받아야 하므로 비울 수 없다
+        String phone = request.phone() == null || request.phone().isBlank() ? null : TextUtil.normalizePhone(request.phone());
+        if (phone == null && user.getRole() == Role.GUARDIAN) {
+            throw new UserException(ErrorCode.INVALID_REQUEST, "phone: 보호자 계정은 휴대전화 번호를 비울 수 없습니다.");
+        }
         if (!name.equals(user.getDisplayName()) || !Objects.equals(phone, user.getPhone())) {
             if (!Objects.equals(request.previousDisplayName(), user.getDisplayName())
                     || !Objects.equals(request.previousPhone(), user.getPhone())) {
                 throw new UserException(ErrorCode.USER_PROFILE_CHANGED);
             }
+            // 한 전화번호로는 계정 하나만 (가입 때와 같은 규칙). 번호를 바꿀 때만 본다
+            boolean phoneChanged = phone != null && !samePhone(phone, user.getPhone());
+            if (phoneChanged && appUserRepository.existsByPhoneIn(List.of(phone, phone.replace("-", "")))) {
+                throw new UserException(ErrorCode.DUPLICATED_PHONE);
+            }
             user.updateProfile(name, phone);
         }
         return new FindOneUsersResponseDto(user);
+    }
+
+    /** 하이픈이 있든 없든 같은 번호인가 */
+    private static boolean samePhone(String a, String b) {
+        return a != null && b != null && a.replaceAll("\\D", "").equals(b.replaceAll("\\D", ""));
     }
 
     /** 44. 대시보드: 정상·제외 건수, 발송 성공률, 열람률, 2차 알림 건수 (기획안 F13) */

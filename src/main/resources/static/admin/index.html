@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207d">
+<link rel="stylesheet" href="/common.css?v=1207e">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207d"></script>
-<script src="/common.js?v=1207d"></script>
+<script src="/config.js?v=1207e"></script>
+<script src="/common.js?v=1207e"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -605,11 +605,17 @@ async function showAccount(userId, refreshList) {
   try {
     const { user, links, currentUser } = await api('GET', '/admin/users/' + userId);
     if (!dialog.open || !panel.isConnected) return;
-    const name = el('input', { value: user.displayName, required: true, maxlength: 50 });
-    const phone = el('input', { type: 'tel', value: user.phone || '', maxlength: 20 });
+    // 이름·전화번호 규칙은 회원가입과 같다 (서버 UpdateUserProfileRequestDto 가 다시 검사한다)
+    const guardian = user.roleCode === 'GUARDIAN';
+    const name = el('input', { value: user.displayName, required: true, minlength: 2, maxlength: 20,
+      pattern: '[가-힣]{2,10}|[A-Za-z]+( [A-Za-z]+)*', title: '한글 2~10자 또는 영문 2~20자 (섞어 쓰거나 숫자·기호 불가)' });
+    const phone = phoneInput({ value: formatPhone(user.phone || '', true), required: guardian,
+      pattern: '01[016789]-\\d{3,4}-\\d{4}', title: '휴대전화 번호 예: 010-1234-5678' });
     const save = el('button', { class: 'btn', type: 'submit' }, '변경 저장');
     const form = el('form', { class: 'stack' },
-      el('label', { class: 'field' }, '이름', name), el('label', { class: 'field' }, '전화번호 (선택)', phone),
+      el('p', { class: 'small muted' }, '본인이 요청한 오타 · 번호 변경을 대신 고칠 때만 씁니다 (사용자 화면에는 수정 기능이 없습니다). 규칙은 회원가입과 같고, 이미 다른 계정이 쓰는 번호로는 바꿀 수 없습니다.'),
+      el('label', { class: 'field' }, '이름 (한글 2~10자 또는 영문 2~20자)', name),
+      el('label', { class: 'field' }, guardian ? '휴대전화' : '휴대전화 (관리자 계정은 비워 둘 수 있음)', phone),
       el('div', { class: 'row' }, save));
     body.replaceChildren(el('div', { class: 'row' }, el('strong', {}, user.loginId),
       badge(accountRole(user.roleCode)), currentUser ? badge('내 계정', 'good') : null),

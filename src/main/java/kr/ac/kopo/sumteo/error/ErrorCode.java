@@ -24,6 +24,7 @@ public enum ErrorCode {
     DUPLICATED_LOGIN_ID(409, "이미 사용 중인 아이디입니다.", "Login id already exists."),
     DUPLICATED_PHONE(409, "이미 가입된 휴대전화 번호입니다.", "Phone number already registered."),
     NOT_FOUND_USER(404, "사용자를 찾을 수 없습니다.", "User not found."),
+    CANNOT_DELETE_USER(409, "관리자 계정과 내 계정은 지울 수 없습니다.", "This account cannot be deleted."),
     USER_PROFILE_CHANGED(409, "다른 관리자가 정보를 수정했습니다. 상세를 다시 열어 최신 값을 확인해 주세요.", "The user profile has changed."),
     FAILURE_JWT_VERIFIED(401, "로그인이 필요합니다.", "Authentication required."),
     INVALID_JWT(401, "올바르지 않은 토큰입니다.", "Invalid token."),

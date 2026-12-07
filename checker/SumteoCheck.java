@@ -392,6 +392,18 @@ public class SumteoCheck {
         expect(call("GET", "/admin/users?q=1111", adminToken, null), 200, "010-****-2222", "사용자 검색: 전화번호 숫자로 찾고, 목록에는 가린 번호");
         expect(call("GET", "/sources/records?status=OK&limit=3", adminToken, null), 200, "\"counts\":[", "원문 기록과 상태별 건수");
         expect(call("GET", "/sources/records?limit=1&page=2", adminToken, null), 200, "\"page\":2", "원문 기록 쪽 넘김 (page · size · total)");
+        // 계정 삭제: 새 보호자를 만들고 → 부모님 등록 · 추천 한 번(딸린 기록 만들기) → 관리자가 삭제 → 부모님도 함께 지워짐
+        Res s3 = call("POST", "/users", null, signup("g3_" + TAG, "점검보호자라"));
+        long g3 = number(s3, "userId").orElse(-1L);
+        String g3Token = text(call("POST", "/auth/login", null, login("g3_" + TAG, "Check1234!")), "accessToken").orElse(null);
+        long g3Elder = number(call("POST", "/elders", g3Token, elder("아버지", "010-" + TAG.substring(0, 2) + "33-" + TAG.substring(2), NAMDONG, "37.4476", "126.7314", true)), "elderId").orElse(-1L);
+        call("POST", "/recommendations", g3Token, "{\"elderId\":" + g3Elder + ",\"riskType\":\"HEAT\"}");
+        expect(call("GET", "/admin/users/" + g3, adminToken, null), 200, "\"otherGuardians\":0", "사용자 상세에 부모님 정보 (가린 번호 · 동의 · 다른 보호자 수)");
+        expect(call("DELETE", "/admin/users/1", adminToken, null), 409, "CANNOT_DELETE_USER", "관리자 계정 · 내 계정은 지울 수 없음 → 409");
+        expect(call("DELETE", "/admin/users/" + g3, g1Token, null), 403, "PERMISSION_DENIED", "보호자가 계정 삭제 → 403");
+        expect(call("DELETE", "/admin/users/" + g3, adminToken, null), 200, "\"deletedElders\":1", "계정 삭제: 이 보호자만 모시던 부모님과 기록도 함께");
+        expect(call("GET", "/admin/users/" + g3, adminToken, null), 404, "NOT_FOUND_USER", "지운 계정은 없음 → 404");
+        expect(call("POST", "/auth/login", null, login("g3_" + TAG, "Check1234!")), 400, "FAILURE_LOGIN", "지운 계정으로 로그인 → 400");
         expect(call("GET", "/shelters/count", adminToken, null), 200, "\"total\":", "쉼터 수 (쪽 넘김용)");
         expect(call("GET", "/shelters?page=1", adminToken, null), 200, "\"shelterId\"", "쉼터 목록 한 쪽 (page)");
         expect(call("GET", "/guidance-cases", adminToken, null), 200, "\"caseId\":", "관리자는 전체 안내 목록");

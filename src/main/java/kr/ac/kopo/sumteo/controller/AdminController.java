@@ -48,6 +48,17 @@ public class AdminController {
         return ResponseUtil.SUCCESS(adminService.updateUserProfile(userId, request));
     }
 
+    @Operation(summary = "계정 삭제", description = "보호자 계정을 지웁니다(되돌릴 수 없음). 이 보호자만 모시던 부모님과 그 안내 · 발송 기록도 함께 지우고, 다른 보호자가 있는 부모님은 남깁니다. 관리자 계정 · 내 계정은 409")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { userId, deletedElders, keptElders }"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_USER"),
+            @ApiResponse(responseCode = "409", description = "CANNOT_DELETE_USER")
+    })
+    @DeleteMapping("/users/{userId}")
+    public ResponseEntity<?> deleteUser(@PathVariable Long userId, @AuthenticationPrincipal JwtPrincipal loginUser) {
+        return ResponseUtil.SUCCESS(adminService.deleteUser(userId, loginUser.getUserId()));
+    }
+
     @Operation(summary = "대시보드 (ADMIN)", description = "정상·제외 건수 · 발송 성공률 · 열람률 · 2차 알림 건수 (기획안 F13)")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { sources, shelters, risk, cases, deliveries, llm, inactiveLinks, recentCases }"),

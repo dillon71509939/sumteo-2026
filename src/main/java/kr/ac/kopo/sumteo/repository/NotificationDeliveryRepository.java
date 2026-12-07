@@ -1,5 +1,6 @@
 package kr.ac.kopo.sumteo.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import jakarta.persistence.LockModeType;
 import kr.ac.kopo.sumteo.constant.DeliveryStatus;
 import kr.ac.kopo.sumteo.constant.NotificationType;
@@ -89,4 +90,14 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
     long countByStatus(DeliveryStatus status);
 
     long countByNotificationType(NotificationType notificationType);
+
+    // ── 계정 삭제 (AdminService.deleteUser) ──
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM NotificationDelivery d WHERE d.elder.elderId IN :elderIds")
+    int deleteByElderIds(@Param("elderIds") List<Long> elderIds);
+
+    /** 그 보호자에게 간 알림만 지운다 (부모님은 다른 보호자가 있어 남는 경우) */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM NotificationDelivery d WHERE d.careLink.careLinkId IN (SELECT l.careLinkId FROM CareLink l WHERE l.guardian.userId = :userId)")
+    int deleteByGuardian(@Param("userId") Long userId);
 }

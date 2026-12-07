@@ -1,5 +1,10 @@
 package kr.ac.kopo.sumteo.service;
 
+import kr.ac.kopo.sumteo.dto.admin.DeleteUserResponseDto;
+import kr.ac.kopo.sumteo.repository.RecommendationRunRepository;
+import kr.ac.kopo.sumteo.repository.CandidateEvaluationRepository;
+import kr.ac.kopo.sumteo.repository.NotificationAttemptRepository;
+import kr.ac.kopo.sumteo.repository.ElderProfileRepository;
 import kr.ac.kopo.sumteo.client.LlmClient;
 import kr.ac.kopo.sumteo.client.PublicDataClient;
 import kr.ac.kopo.sumteo.constant.CaseStatus;
@@ -66,6 +71,10 @@ public class AdminService {
     private final LlmExecutionRepository llmExecutionRepository;
     private final CareLinkRepository careLinkRepository;
     private final AppUserRepository appUserRepository;
+    private final ElderProfileRepository elderProfileRepository;
+    private final NotificationAttemptRepository notificationAttemptRepository;
+    private final CandidateEvaluationRepository candidateEvaluationRepository;
+    private final RecommendationRunRepository recommendationRunRepository;
     private final LlmClient llmClient;
     private final PublicDataClient publicDataClient;
 
@@ -88,7 +97,9 @@ public class AdminService {
     public FindOneUserDetailResponseDto findUserDetail(Long userId, Long currentUserId) {
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
-        var links = careLinkRepository.findAllByGuardian(userId).stream().map(FindOneUserDetailResponseDto.FamilyLink::new).toList();
+        var links = careLinkRepository.findAllByGuardian(userId).stream()
+                .map(link -> new FindOneUserDetailResponseDto.FamilyLink(link, careLinkRepository.countOtherGuardians(link.getElder().getElderId(), userId)))
+                .toList();
         return new FindOneUserDetailResponseDto(new FindOneUsersResponseDto(user), links, userId.equals(currentUserId));
     }
 
@@ -115,6 +126,43 @@ public class AdminService {
             user.updateProfile(name, phone);
         }
         return new FindOneUsersResponseDto(user);
+    }
+
+    /**
+     * 계정 삭제 (관리자). 되돌릴 수 없다 — 화면이 한 번 더 묻는다.
+     * 보호자 계정만 지울 수 있다. 관리자 계정과 지금 로그인한 내 계정은 409 CANNOT_DELETE_USER.
+     *
+     * DB 의 외래 키에 "함께 지우기"(ON DELETE CASCADE)가 없어서, 딸린 기록을 아래 순서(잎 → 뿌리)로 직접 지운다.
+     *   ① 이 보호자만 모시던 부모님: 발송 시도 → 발송 → LLM 기록(안내문) → 후보 판정 → 추천 → 안내 건 → 연결 → 부모님
+     *   ② 다른 보호자가 있는 부모님: 부모님과 그 기록은 남기고, 이 보호자에게 간 알림(시도 → 발송)과 연결만
+     *   ③ 계정
+     * 쉼터 · 원문 · 특보 같은 공용 자료는 건드리지 않는다.
+     */
+    @Transactional
+    public DeleteUserResponseDto deleteUser(Long userId, Long currentUserId) {
+        AppUser user = appUserRepository.findById(userId).orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
+        if (user.getRole() != Role.GUARDIAN || userId.equals(currentUserId)) {
+            throw new UserException(ErrorCode.CANNOT_DELETE_USER);
+        }
+        List<Long> linkedElders = careLinkRepository.findAllByGuardian(userId).stream().map(link -> link.getElder().getElderId()).distinct().toList();
+        List<Long> onlyMine = linkedElders.stream().filter(elderId -> careLinkRepository.countOtherGuardians(elderId, userId) == 0).toList();
+
+        if (!onlyMine.isEmpty()) {                                    // ①
+            notificationAttemptRepository.deleteByElderIds(onlyMine);
+            notificationDeliveryRepository.deleteByElderIds(onlyMine);
+            llmExecutionRepository.deleteByElderIds(onlyMine);
+            candidateEvaluationRepository.deleteByElderIds(onlyMine);
+            recommendationRunRepository.deleteByElderIds(onlyMine);
+            guidanceCaseRepository.deleteByElderIds(onlyMine);
+        }
+        notificationAttemptRepository.deleteByGuardian(userId);       // ②
+        notificationDeliveryRepository.deleteByGuardian(userId);
+        careLinkRepository.deleteByGuardian(userId);
+        if (!onlyMine.isEmpty()) {
+            elderProfileRepository.deleteAllByIdInBatch(onlyMine);
+        }
+        appUserRepository.deleteById(userId);                         // ③
+        return new DeleteUserResponseDto(userId, onlyMine.size(), linkedElders.size() - onlyMine.size());
     }
 
     /** 하이픈이 있든 없든 같은 번호인가 */

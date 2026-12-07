@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207e">
+<link rel="stylesheet" href="/common.css?v=1207f">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207e"></script>
-<script src="/common.js?v=1207e"></script>
+<script src="/config.js?v=1207f"></script>
+<script src="/common.js?v=1207f"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -571,10 +571,13 @@ async function showUsers() {
       }, title);
       count.textContent = '총 ' + data.total + '명';
       results.replaceChildren(
-        table(['이름', '아이디', '전화번호', '역할', '가입일', '번호'], data.users.map(u => ({
+        table(['이름', '아이디', '전화번호', '역할', '가입일', '번호', ''], data.users.map(u => ({
           onclick: () => showAccount(u.userId, () => load(page)),
           label: u.displayName + ' 상세 보기',
-          cells: [u.displayName, u.loginId, u.phoneMasked || '-', badge(accountRole(u.role), u.role === 'ADMIN' ? 'info' : ''), u.createdAt.slice(0, 10), u.userId]
+          cells: [u.displayName, u.loginId, u.phoneMasked || '-', badge(accountRole(u.role), u.role === 'ADMIN' ? 'info' : ''), u.createdAt.slice(0, 10), u.userId,
+            // 관리자 계정은 지울 수 없다. 줄을 누르면 상세가 열리므로, 버튼을 누른 것은 줄까지 전달하지 않는다
+            u.role === 'ADMIN' ? '' : el('button', { type: 'button', class: 'btn small danger', 'aria-label': u.displayName + ' 계정 삭제',
+              onclick: ev => { ev.stopPropagation(); confirmDeleteAccount(u.userId, () => load(page)); } }, '삭제')]
         })), '조건에 맞는 사용자가 없습니다.'),
         el('div', { class: data.totalPages > 1 ? 'list-pager' : 'hidden' }, navButton('이전', page - 1, page === 0),
           el('span', { class: 'small muted' }, data.totalPages ? (page + 1) + ' / ' + data.totalPages : '0 / 0'),
@@ -622,8 +625,12 @@ async function showAccount(userId, refreshList) {
       el('p', { class: 'small muted' }, '가입일 ' + user.createdAt.slice(0, 10) + ' · 푸시 기기 ' + (user.hasPushToken ? '등록됨' : '미등록')),
       form);
     if (user.roleCode === 'GUARDIAN' || links.length) body.append(el('h3', {}, '부모님 연결'),
-      table(['부모님', '관계', '지역', '연결 상태'], links.map(l => [l.elderName, l.relationship || '—', l.regionName,
-        l.status === 'ACTIVE' ? '활성' : '비활성 (대기·해제)']), '등록된 부모님 연결이 없습니다.'));
+      el('p', { class: 'small muted' }, '보기 전용입니다. 부모님 정보(호칭 · 전화 · 사시는 곳 · 집 위치)는 보호자가 자기 화면에서 고칩니다. 전화번호는 가운데를 가리고, 집 좌표는 보여 주지 않습니다.'),
+      table(['부모님', '관계', '지역', '전화번호', '문자 동의', '집 위치', '다른 보호자', '연결 상태'], links.map(l => [l.elderName, l.relationship || '—', l.regionName,
+        l.phoneMasked || '-', badge(l.consentSms ? '동의' : '미동의', l.consentSms ? 'good' : 'warn'), badge(l.located ? '등록됨' : '없음', l.located ? 'good' : 'warn'),
+        l.otherGuardians ? l.otherGuardians + '명' : '없음', l.status === 'ACTIVE' ? '활성' : '비활성 (대기·해제)']), '등록된 부모님 연결이 없습니다.'));
+    if (user.roleCode === 'GUARDIAN' && !currentUser) body.append(el('div', { class: 'row', style: 'justify-content:flex-end' },
+      el('button', { type: 'button', class: 'btn small danger', onclick: () => confirmDeleteAccount(userId, refreshList) }, '이 계정 삭제…')));
     form.addEventListener('submit', ev => {
       ev.preventDefault();
       if (save.disabled) return;
@@ -642,6 +649,40 @@ async function showAccount(userId, refreshList) {
     });
   } catch (e) {
     if (dialog.open && panel.isConnected) body.replaceChildren(el('p', { role: 'alert' }, e.message));
+  }
+}
+
+/**
+ * 계정 삭제 — 바로 지우지 않고, 무엇이 함께 지워지는지 보여 주며 한 번 더 묻는다. (브라우저의 confirm 창은 쓰지 않는다)
+ * 이 보호자만 모시던 부모님은 안내 · 발송 기록과 함께 지워지고, 다른 보호자가 있는 부모님은 남는다 (AdminService.deleteUser).
+ */
+async function confirmDeleteAccount(userId, refreshList) {
+  const body = el('div', { class: 'stack' }, el('p', { role: 'status' }, '불러오는 중…'));
+  showDialog(el('div', { class: 'stack' }, el('h2', {}, '계정 삭제'), body));
+  try {
+    const { user, links } = await api('GET', '/admin/users/' + userId);
+    const gone = links.filter(l => !l.otherGuardians), kept = links.filter(l => l.otherGuardians);
+    const names = list => list.map(l => l.elderName + '(' + l.regionName + ')').join(', ');
+    const remove = el('button', { type: 'button', class: 'btn danger' }, '영구 삭제');
+    remove.addEventListener('click', () => run(remove, async () => {
+      const r = await api('DELETE', '/admin/users/' + userId);
+      dialog.close();
+      toast(`계정을 지웠습니다. 함께 지운 부모님 ${r.deletedElders}명, 남긴 부모님 ${r.keptElders}명.`);
+      await refreshList();
+    }));
+    body.replaceChildren(
+      el('p', {}, el('b', {}, user.displayName + ' (' + user.loginId + ')'), ' 계정을 정말 지울까요?'),
+      el('div', { class: 'card warn stack' }, el('b', {}, '되돌릴 수 없습니다.'),
+        el('ul', { class: 'small', style: 'margin:0;padding-left:18px' },
+          el('li', {}, '이 계정으로는 다시 로그인할 수 없습니다.'),
+          el('li', {}, gone.length ? '함께 지워지는 부모님 ' + gone.length + '명: ' + names(gone) + ' — 이 보호자만 모시던 분이라, 그분의 안내 · 추천 · 발송 기록도 지워집니다.'
+            : '함께 지워지는 부모님은 없습니다.'),
+          kept.length ? el('li', {}, '남는 부모님 ' + kept.length + '명: ' + names(kept) + ' — 다른 보호자가 있어 연결만 끊습니다.') : null,
+          el('li', {}, '쉼터 · 원문 · 특보 자료는 그대로입니다.'))),
+      el('div', { class: 'row', style: 'justify-content:flex-end' },
+        el('button', { type: 'button', class: 'btn ghost', onclick: () => dialog.close() }, '취소'), remove));
+  } catch (e) {
+    body.replaceChildren(el('p', { role: 'alert' }, e.message), el('button', { type: 'button', class: 'btn ghost', onclick: () => dialog.close() }, '닫기'));
   }
 }
 

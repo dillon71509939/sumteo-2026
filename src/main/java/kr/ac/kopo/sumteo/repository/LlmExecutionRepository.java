@@ -1,5 +1,6 @@
 package kr.ac.kopo.sumteo.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import kr.ac.kopo.sumteo.constant.LlmUseCase;
 import kr.ac.kopo.sumteo.domain.LlmExecution;
 import kr.ac.kopo.sumteo.dto.admin.LlmStatResponseDto;
@@ -34,4 +35,14 @@ public interface LlmExecutionRepository extends JpaRepository<LlmExecution, Long
             GROUP BY x.useCase
             """)
     List<LlmStatResponseDto> findStatByUseCase();
+
+    // ── 계정 삭제 (AdminService.deleteUser) ──
+    /** 그 부모님들의 안내 · 추천에 딸린 LLM 기록(안내문)을 지운다 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            DELETE FROM LlmExecution x
+            WHERE x.caseId IN (SELECT c.caseId FROM GuidanceCase c WHERE c.elder.elderId IN :elderIds)
+               OR x.runId IN (SELECT r.runId FROM RecommendationRun r WHERE r.elderId IN :elderIds)
+            """)
+    int deleteByElderIds(@Param("elderIds") List<Long> elderIds);
 }

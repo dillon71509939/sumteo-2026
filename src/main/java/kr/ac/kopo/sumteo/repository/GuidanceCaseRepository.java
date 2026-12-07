@@ -1,5 +1,6 @@
 package kr.ac.kopo.sumteo.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import jakarta.persistence.LockModeType;
 import kr.ac.kopo.sumteo.constant.CaseStatus;
 import kr.ac.kopo.sumteo.constant.RiskType;
@@ -110,4 +111,9 @@ public interface GuidanceCaseRepository extends JpaRepository<GuidanceCase, Long
     long countBySentAtIsNotNull();
 
     long countByOpenedAtIsNotNull();
+
+    // ── 계정 삭제 (AdminService.deleteUser) ──
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM GuidanceCase c WHERE c.elder.elderId IN :elderIds")
+    int deleteByElderIds(@Param("elderIds") List<Long> elderIds);
 }

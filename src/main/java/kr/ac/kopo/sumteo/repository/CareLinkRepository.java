@@ -1,5 +1,6 @@
 package kr.ac.kopo.sumteo.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import kr.ac.kopo.sumteo.constant.LinkStatus;
 import kr.ac.kopo.sumteo.domain.CareLink;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -34,4 +35,13 @@ public interface CareLinkRepository extends JpaRepository<CareLink, Long> {
 
     /** 관리자 화면: 활성이 아닌 연결 최근 30건 */
     List<CareLink> findTop30ByStatusOrderByCareLinkIdDesc(LinkStatus status);
+
+    // ── 계정 삭제 (AdminService.deleteUser) ──
+    /** 그 부모님에게 이 보호자 말고 다른 보호자 연결이 몇 개 있는가 (상태와 상관없이) */
+    @Query("SELECT COUNT(l) FROM CareLink l WHERE l.elder.elderId = :elderId AND l.guardian.userId <> :userId")
+    long countOtherGuardians(@Param("elderId") Long elderId, @Param("userId") Long userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM CareLink l WHERE l.guardian.userId = :userId")
+    int deleteByGuardian(@Param("userId") Long userId);
 }

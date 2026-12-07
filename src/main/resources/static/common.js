@@ -24,6 +24,10 @@ const TOKENS = {
 };
 
 /** 서버 응답은 항상 {status, code, data}. 성공이면 data 를 돌려주고, 실패면 한글 사유를 담은 Error 를 던진다. */
+/** 부모님이 문자를 안 여실 때 보호자에게 2차 알림을 보내기까지의 분. 서버 설정값을 받아 쓴다 (못 받으면 기획안의 30분) */
+let ESCALATE_MIN = 30;
+fetch('/health').then(r => r.json()).then(j => { if (j && j.data && j.data.escalateMinutes) ESCALATE_MIN = j.data.escalateMinutes; }).catch(() => {});
+
 async function api(method, path, body, retried) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1207m">
+<link rel="stylesheet" href="/common.css?v=1207n">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207m"></script>
-<script src="/common.js?v=1207m"></script>
+<script src="/config.js?v=1207n"></script>
+<script src="/common.js?v=1207n"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -330,7 +330,7 @@ async function showAddElder() {
     el('h1', {}, '부모님 등록'),
     field('호칭 (문자와 알림에 이 이름으로 나와요)', choice('displayName', ELDER_TITLES, '어머니', '목록에 없을 때')),
     field('부모님 휴대전화 (안내 문자 받을 번호)', phoneInput({ name: 'phone', required: true })),
-    el('p', { class: 'privacy' }, '부모님 전화번호는 쉼터 안내 문자를 보내는 데만 사용합니다. 부모님 이름·전화번호·집 위치는 외부 AI 서비스로 보내지 않습니다.'),
+    el('p', { class: 'privacy' }, '부모님 전화번호는 쉼터 안내 문자를 보내는 데만 사용합니다. 부모님 이름·전화번호·집 위치는 외부 AI 서비스로 보내지 않습니다. 걸어가는 시간을 계산할 때만 집 위치의 좌표를 이름·전화번호 없이 카카오 길찾기에 보냅니다.'),
     field('사시는 곳 (인천)', regionSelect),
     locationFields(null, null, regionSelect),
     field('나는 이분의', choice('relationshipLabel', RELATIONSHIPS, '자녀')),
@@ -537,7 +537,7 @@ async function showCase(caseId) {
   view.append(el('a', { href: '#/cases' }, '← 안내 내역'));
   view.append(el('section', { class: 'card stack' },
     el('div', { class: 'row between' }, el('h1', {}, c.displayName + ' · ' + riskText(c)), el('span', { class: 'badge' }, c.regionName)),
-    c.caseStatus === 'ESCALATED' && !c.openedAt && el('div', { class: 'card warn' }, '부모님이 30분 넘게 안내를 열지 않으셨어요. 전화 한번 드려 보세요.'),
+    c.caseStatus === 'ESCALATED' && !c.openedAt && el('div', { class: 'card warn' }, `부모님이 ${ESCALATE_MIN}분 넘게 안내를 열지 않으셨어요. 전화 한번 드려 보세요.`),
     el('ol', { class: 'timeline' }, caseSteps(c)),
     el('p', { class: 'small muted' }, '"문자 보냄"은 통신사가 접수했다는 뜻이고, "여심"은 문자 속 링크를 누르셨다는 뜻이에요. 실제로 쉼터에 가셨는지는 전화로 확인해 주세요.')));
 
@@ -562,7 +562,7 @@ async function showCase(caseId) {
 function caseSteps(c) {
   const steps = [step('안내 만들어짐', c.createdAt, 'done'), step('부모님께 문자 보냄', c.sentAt, c.sentAt ? 'done' : '')];
   const opened = step('부모님이 링크를 여심', c.openedAt, 'done');
-  const escalated = step('보호자에게 2차 알림 (30분 동안 안 여셔서)', c.escalatedAt, 'done');
+  const escalated = step(`보호자에게 2차 알림 (${ESCALATE_MIN}분 동안 안 여셔서)`, c.escalatedAt, 'done');
   if (c.openedAt && c.escalatedAt) {
     steps.push(...(c.openedAt < c.escalatedAt ? [opened, escalated] : [escalated, opened]));   // 2차 알림 뒤에 여신 경우도 있다
   } else if (c.openedAt) {
@@ -571,7 +571,7 @@ function caseSteps(c) {
     steps.push(step('부모님이 링크를 열지 않으심', null, 'missed'));
     if (c.escalatedAt) steps.push(escalated);
   } else if (c.sentAt) {
-    steps.push(step('부모님이 링크를 여시기를 기다리는 중', null, ''), step('30분 동안 안 여시면 보호자에게 2차 알림', null, ''));
+    steps.push(step('부모님이 링크를 여시기를 기다리는 중', null, ''), step(`${ESCALATE_MIN}분 동안 안 여시면 보호자에게 2차 알림`, null, ''));
   }
   if (c.closedAt || !c.sentAt) {
     steps.push(step('종료' + (c.closeReason ? ' — ' + label('closeReason', c.closeReason) : ''), c.closedAt, c.closedAt ? 'done' : ''));

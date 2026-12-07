@@ -56,6 +56,8 @@ public class MessageService {
 
     @Value("${sumteo.app-base-url}")
     private String appBaseUrl;
+    @Value("${sumteo.guidance.escalate-minutes}")
+    private int escalateMinutes;   // 2차 알림 문장에 "30분 동안"이라고 적을 때 쓰는 값 (설정을 바꾸면 문장도 따라간다)
 
     public String webLink(String token) {
         return appBaseUrl.replaceAll("/$", "") + "/w/" + token;
@@ -185,7 +187,7 @@ public class MessageService {
         // ── 자녀(보호자) 알림 ── 기획안 6-2 예시: 지역·특보 → 가까운 쉼터 → 확인 전화 부탁
         String who = facts.elderLabel() == null || facts.elderLabel().isBlank() ? "부모님" : facts.elderLabel();
         if (type == NotificationType.ESCALATION) {
-            return "[숨터] " + who + "께서 30분 동안 안내를 열지 않으셨어요. 전화 한 번 부탁드려요.";
+            return "[숨터] " + who + "께서 " + escalateMinutes + "분 동안 안내를 열지 않으셨어요. 전화 한 번 부탁드려요.";
         }
         if (type == NotificationType.LIFTED) {
             return "[숨터] " + facts.regionName() + " " + risk + TextUtil.josa(risk, "이", "가") + " 해제되었어요.";

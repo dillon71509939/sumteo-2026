@@ -80,6 +80,8 @@ public class AdminService {
 
     @Value("${sumteo.demo.mode}")
     private boolean demoMode;
+    @Value("${sumteo.guidance.escalate-minutes}")
+    private int escalateMinutes;
 
     public FindAllUserResponseDto findUsers(String query, Role role, int page) {
         final int pageSize = 20;
@@ -243,6 +245,6 @@ public class AdminService {
     /** 서버 상태 (화면 위쪽의 "시연 모드 · LLM · 공공 API" 표시) */
     public FindHealthResponseDto findHealth() {
         return new FindHealthResponseDto(true, demoMode, llmClient.enabled(), publicDataClient.enabled(),
-                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), escalateMinutes);
     }
 }

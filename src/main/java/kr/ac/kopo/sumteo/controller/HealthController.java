@@ -19,7 +19,7 @@ public class HealthController {
     private final AdminService adminService;
 
     @Operation(summary = "서버 상태", description = "시연 모드 여부 · LLM · 공공 API 가 켜져 있는지. **인증 불필요**")
-    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { ok, demo, llm, publicData, time }")})
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { ok, demo, llm, publicData, time, escalateMinutes }")})
     @SecurityRequirements
     @GetMapping("/health")
     public ResponseEntity<?> health() {

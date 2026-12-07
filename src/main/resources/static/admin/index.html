@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207m">
+<link rel="stylesheet" href="/common.css?v=1207n">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207m"></script>
-<script src="/common.js?v=1207m"></script>
+<script src="/config.js?v=1207n"></script>
+<script src="/common.js?v=1207n"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -168,7 +168,7 @@ async function showRisk() {
   const fillSeverity = () => clear(sevSel).append(...(typeSel.value === 'PM' ? ['BAD', 'VERY_BAD'] : ['ADVISORY', 'WARNING']).map(s => el('option', { value: s }, label('severity', s))));
   typeSel.addEventListener('change', fillSeverity);
   fillSeverity();
-  const result = el('p', { class: 'muted' }, '버튼을 누르면 서버가 대상 어르신 찾기 → 쉼터 추천 → 안내문 → 발송까지 한 번에 처리합니다.');
+  const result = el('p', { class: 'muted' }, '버튼을 누르면 서버가 대상 부모님 찾기 → 쉼터 추천 → 안내문 → 발송까지 한 번에 처리합니다.');
   const send = action => ev => run(ev.target, async () => {
     const d = await api('POST', '/risk-events', { regionId: +regionSel.value, riskType: typeSel.value, severity: sevSel.value, action });
     result.textContent = `결과: ${label('ingest', d.action)} (특보 #${d.riskEventId}, 버전 ${d.revision})`;
@@ -269,7 +269,7 @@ function caseFlow(c) {
     step('③ 안내문', '부모님 ' + origin('ELDER'), '보호자 ' + origin('GUARDIAN') + (picked[0]?.conditional ? ' · 조건부라 기본 문장 고정' : ''), first.length ? 'done' : ''),
     step('④ 발송', c.sentAt ? when(c.sentAt) : '아직', '부모님 1 + 보호자 ' + guardians + '명 · 성공 ' + sent + '/' + c.deliveries.length + '건', c.sentAt ? 'done' : ''),
     step('⑤ 열람', c.openedAt ? when(c.openedAt) : '아직 안 여심', c.openedAt ? '부모님이 링크를 여심' : '', c.openedAt ? 'done' : (c.closedAt ? '' : 'warn')),
-    step('⑥ 2차 알림', c.escalatedAt ? when(c.escalatedAt) : '없음', c.escalatedAt ? '30분 미열람 → 보호자에게' : (c.openedAt ? '열람해서 필요 없음' : ''), c.escalatedAt ? 'warn' : ''),
+    step('⑥ 2차 알림', c.escalatedAt ? when(c.escalatedAt) : '없음', c.escalatedAt ? ESCALATE_MIN + '분 미열람 → 보호자에게' : (c.openedAt ? '열람해서 필요 없음' : ''), c.escalatedAt ? 'warn' : ''),
     step('⑦ 종료', c.closedAt ? when(c.closedAt) : '진행 중', c.closeReason ? label('closeReason', c.closeReason) : '', c.closedAt ? 'done' : ''));
 }
 

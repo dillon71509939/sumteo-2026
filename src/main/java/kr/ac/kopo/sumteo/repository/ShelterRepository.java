@@ -13,6 +13,10 @@ import java.util.List;
 
 public interface ShelterRepository extends JpaRepository<Shelter, Long> {
 
+    /** 활성 쉼터의 번호만 (비고 다시 읽기처럼 한 곳씩 따로 처리하는 일에 쓴다) */
+    @org.springframework.data.jpa.repository.Query("SELECT s.shelterId FROM Shelter s WHERE s.active = TRUE ORDER BY s.shelterId")
+    List<Long> findActiveIds();
+
     /** F7 추천 후보: 그 종류(무더위/한파)의 활성 쉼터 */
     List<Shelter> findByActiveTrueAndShelterType(ShelterType shelterType);
 

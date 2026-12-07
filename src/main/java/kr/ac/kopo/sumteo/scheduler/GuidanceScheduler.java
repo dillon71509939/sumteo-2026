@@ -4,6 +4,8 @@ import kr.ac.kopo.sumteo.client.PublicDataClient;
 import kr.ac.kopo.sumteo.service.GuidanceFlowService;
 import kr.ac.kopo.sumteo.service.RiskPollService;
 import kr.ac.kopo.sumteo.dto.source.FetchSourceResponseDto;
+import kr.ac.kopo.sumteo.dto.shelter.RefreshScheduleResponseDto;
+import kr.ac.kopo.sumteo.service.RemarkRefreshService;
 import kr.ac.kopo.sumteo.service.SourceImportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +32,10 @@ public class GuidanceScheduler {
     private final RiskPollService riskPollService;
     private final PublicDataClient publicDataClient;
     private final SourceImportService sourceImportService;
+    private final RemarkRefreshService remarkRefreshService;
+
+    @Value("${sumteo.llm.remark-retry-limit}")
+    private int remarkRetryLimit;
 
     @Value("${sumteo.public-data.poll-minutes}")
     private int pollMinutes;
@@ -88,6 +94,13 @@ public class GuidanceScheduler {
             } catch (RuntimeException e) {
                 log.warn("[쉼터 자동 수집 건너뜀] {} — {}", dataset, e.getMessage());
             }
+        }
+        // 수집 뒤: 전에 못 읽은 비고를 조금씩 다시 읽는다 (LLM② 는 하루 remark-retry-limit 번까지만)
+        try {
+            RefreshScheduleResponseDto r = remarkRefreshService.refresh(remarkRetryLimit);
+            log.info("[비고 다시 읽기] 대상 {}곳 — 규칙 {} · LLM {} · 대기 {} (LLM 호출 {}번)", r.checked(), r.byRule(), r.byLlm(), r.waiting(), r.llmCalls());
+        } catch (RuntimeException e) {
+            log.warn("[비고 다시 읽기 건너뜀] {}", e.getMessage());
         }
     }
 }

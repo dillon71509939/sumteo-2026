@@ -23,6 +23,9 @@ public interface LlmExecutionRepository extends JpaRepository<LlmExecution, Long
             """)
     List<LlmExecution> findAllLlmExecution(@Param("useCase") LlmUseCase useCase, @Param("failedOnly") boolean failedOnly, Pageable pageable);
 
+    /** 그 쓰임새의 호출 중 결과를 쓰지 못한 것 (LLM② 가 읽지 못한 문장을 다시 묻지 않으려고 본다) */
+    List<LlmExecution> findByUseCaseAndFallbackAppliedTrue(LlmUseCase useCase);
+
     /** 쓰임새(①②③)별 호출 수 · 대체 적용 수 · 사실 검사 탈락 수 · 평균 응답 시간 */
     @Query("""
             SELECT new kr.ac.kopo.sumteo.dto.admin.LlmStatResponseDto(

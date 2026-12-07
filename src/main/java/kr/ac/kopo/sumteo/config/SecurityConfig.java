@@ -65,7 +65,7 @@ public class SecurityConfig {
                         .requestMatchers("/admin/**", "/sources/**").hasRole("ADMIN")
                         // 관리자만: 특보 넣기 · 안내 다시 만들기 · 안내문 미리보기 · 발송·재시도 · 비고 해석
                         .requestMatchers(HttpMethod.POST, "/risk-events", "/guidance-cases/generate", "/messages/compose",
-                                "/notifications/**", "/shelters/*/schedule/parse").hasRole("ADMIN")
+                                "/notifications/**", "/shelters/*/schedule/parse", "/shelters/schedule/refresh").hasRole("ADMIN")
                         // 그 밖은 로그인한 누구나. "내 부모님 것인가"는 주소로 알 수 없어서 Service 에서 검사한다
                         .anyRequest().authenticated())
                 // JwtExceptionHandlerFilter · JwtFilter 끼워 넣기

@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 /** 쉼터 조회 · 비고 해석 (API 명세서 23~25번) */
@@ -98,6 +100,51 @@ public class ShelterService {
         Long scheduleId = shelterScheduleService.insertExtension(shelter, sourceRecordId, extension, remark);
         return new ParseScheduleResponseDto(true, scheduleId, remark, extension.condition(), extension.closes(),
                 extension.origin(), extension.llmExecutionId(), null);
+    }
+
+    /** 비고 다시 읽기의 쉼터 한 곳 결과 */
+    public enum Refreshed { NO_REMARK, SAME, BY_RULE, BY_LLM, WAITING }
+
+    /**
+     * 쉼터 한 곳의 비고를 다시 읽어 연장 시각을 맞춘다 (RemarkRefreshService 가 쉼터마다 부른다).
+     *   규칙으로 읽히면  지금 시간표와 다를 때만 고친다 (규칙이 나아지면 예전에 못 읽은 곳이 따라온다)
+     *   규칙이 못 읽으면 연장 줄이 아직 없는 곳만 LLM② 에 맡긴다 (이미 읽어 둔 곳은 다시 묻지 않는다)
+     */
+    @Transactional
+    public Refreshed refreshExtension(Long shelterId, LlmService.Quota quota) {
+        Shelter shelter = findShelter(shelterId);
+        if (shelter.getCurrentSourceRecord() == null) {
+            return Refreshed.NO_REMARK;
+        }
+        String remark = remarkOf(shelter.getCurrentSourceRecord().getRawPayload());
+        if (remark == null || !ShelterScheduleService.looksLikeExtension(remark)) {
+            return Refreshed.NO_REMARK;
+        }
+        Long sourceRecordId = shelter.getCurrentSourceRecord().getSourceRecordId();
+        Map<String, java.time.LocalTime> now = new HashMap<>();   // "HEAT_WARNING/SAT" → 21:00
+        shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrue(shelterId).stream()
+                .filter(row -> row.getExtendedClosesAt() != null)
+                .forEach(row -> now.put(row.getConditionCode() + "/" + row.getDayCode(), row.getExtendedClosesAt()));
+
+        ShelterScheduleService.Extension byRule = shelterScheduleService.readByRule(shelter.getShelterType(), remark);
+        if (byRule != null) {
+            Map<String, java.time.LocalTime> wanted = new HashMap<>();
+            byRule.closesByDay().forEach((day, time) -> wanted.put(byRule.condition() + "/" + day, time));
+            if (wanted.equals(now)) {
+                return Refreshed.SAME;
+            }
+            shelterScheduleService.insertExtension(shelter, sourceRecordId, byRule, remark);
+            return Refreshed.BY_RULE;
+        }
+        if (!now.isEmpty()) {
+            return Refreshed.SAME;
+        }
+        ShelterScheduleService.Extension byLlm = shelterScheduleService.readByLlm(sourceRecordId, shelter.getShelterType(), remark, quota);
+        if (byLlm == null) {
+            return Refreshed.WAITING;
+        }
+        shelterScheduleService.insertExtension(shelter, sourceRecordId, byLlm, remark);
+        return Refreshed.BY_LLM;
     }
 
     /** 원문(JSON)에서 비고 칸의 값을 꺼낸다 */

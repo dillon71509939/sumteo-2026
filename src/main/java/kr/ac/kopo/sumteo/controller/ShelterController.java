@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import kr.ac.kopo.sumteo.constant.ShelterType;
 import kr.ac.kopo.sumteo.dto.shelter.ParseScheduleRequestDto;
+import kr.ac.kopo.sumteo.service.RemarkRefreshService;
 import kr.ac.kopo.sumteo.service.ShelterService;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 public class ShelterController {
 
     private final ShelterService shelterService;
+    private final RemarkRefreshService remarkRefreshService;
 
     @Operation(summary = "쉼터 목록", description = "regionId · type(HEAT·COLD) · q(이름·주소) 로 거르고 sort 로 정렬합니다 (region 지역순 · hours 운영시간 확인된 곳 먼저 · capacity 수용 인원 많은 순 · 없으면 최근 등록순). page(1부터)를 주면 한 쪽에 100곳씩, 안 주면 앞에서 300곳")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: [ { shelterId, shelterName, address, … } ]")})
@@ -55,6 +57,13 @@ public class ShelterController {
     @GetMapping("/{shelterId}")
     public ResponseEntity<?> findOne(@PathVariable Long shelterId) {
         return ResponseUtil.SUCCESS(shelterService.findOne(shelterId));
+    }
+
+    @Operation(summary = "비고 전체 다시 읽기 (ADMIN)", description = "이미 들어온 쉼터의 비고를 다시 읽어 '특보 시 연장' 시각을 맞춥니다. 규칙으로 읽히는 문장은 전부, 못 읽는 문장은 LLM② 를 10번까지만 부릅니다 (같은 문장은 한 번만). 매일 수집 뒤에도 자동으로 돕니다")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { checked, byRule, byLlm, waiting, llmCalls }")})
+    @PostMapping("/schedule/refresh")
+    public ResponseEntity<?> refreshSchedules() {
+        return ResponseUtil.SUCCESS(remarkRefreshService.refresh(10));
     }
 
     @Operation(summary = "비고 해석 (ADMIN · LLM②)", description = "비고에서 '특보 시 연장' 시각을 읽어 시간표에 넣습니다. 규칙 먼저, 못 읽으면 LLM②")

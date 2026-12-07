@@ -219,6 +219,13 @@ public class SumteoCheck {
         check(byDay.body().split("\"extendedClosesAt\":\"18:00:00\"", -1).length - 1 == 3, "주말·공휴일 = 토 · 일 · 공휴일 3줄");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보시 22시 30분까지 연장\"}"), 200, "\"extendedClosesAt\":\"22:30:00\"", "요일을 말하지 않은 비고 → 모든 요일에 같은 시각");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", g1Token, "{\"remark\":\"x\"}"), 403, "PERMISSION_DENIED", "보호자가 비고 해석 → 403");
+        // 비고 전체 다시 읽기: 위에서 22시 30분으로 바꿔 둔 쉼터가 원문 비고(20시)대로 돌아온다. LLM 은 부르지 않는다
+        Res refreshed = call("POST", "/shelters/schedule/refresh", adminToken, null);
+        expect(refreshed, 200, "\"byRule\":", "비고 전체 다시 읽기 (규칙으로 읽히는 문장은 횟수 제한 없이)");
+        check(!refreshed.body().contains("\"byRule\":0"), "원문과 달라진 쉼터를 규칙으로 고침");
+        expect(call("GET", "/shelters/" + shelterId, g1Token, null), 200, "\"extendedClosesAt\":\"20:00:00\"", "다시 읽은 뒤 원문 비고의 20시로 돌아옴");
+        expect(call("POST", "/shelters/schedule/refresh", adminToken, null), 200, "\"byRule\":0", "한 번 더 돌리면 고칠 것이 없음 (같으면 건드리지 않음)");
+        expect(call("POST", "/shelters/schedule/refresh", g1Token, null), 403, "PERMISSION_DENIED", "보호자가 비고 다시 읽기 → 403");
 
         // 소켓 수신 (9090 포트). 서버 설정에서 꺼 두었으면 건너뛴다
         try (Socket socket = new Socket("localhost", 9090)) {

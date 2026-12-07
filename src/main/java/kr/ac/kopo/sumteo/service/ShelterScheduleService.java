@@ -13,6 +13,7 @@ import kr.ac.kopo.sumteo.domain.Shelter;
 import kr.ac.kopo.sumteo.domain.ShelterSchedule;
 import kr.ac.kopo.sumteo.repository.ShelterScheduleRepository;
 import kr.ac.kopo.sumteo.util.ParseUtil;
+import kr.ac.kopo.sumteo.util.TextUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -216,7 +218,7 @@ public class ShelterScheduleService {
         return allOk;
     }
 
-    private static boolean looksLikeExtension(String remark) {
+    public static boolean looksLikeExtension(String remark) {
         return remark.contains("연장") || remark.contains("특보") || remark.contains("폭염") || remark.contains("한파");
     }
 
@@ -227,11 +229,24 @@ public class ShelterScheduleService {
      */
     @Transactional
     public Extension readExtension(Long sourceRecordId, ShelterType shelterType, String remark, LlmService.Quota remarkQuota) {
-        ConditionCode condition = shelterType == ShelterType.COLD ? ConditionCode.COLD_WARNING : ConditionCode.HEAT_WARNING;
+        Extension byRule = readByRule(shelterType, remark);
+        return byRule != null ? byRule : readByLlm(sourceRecordId, shelterType, remark, remarkQuota);
+    }
 
-        // 요일을 말하지 않았으면 모든 요일에, 말했으면 그 요일에만 적용한다 ("평일 폭염특보 시 21시까지" → 평일만)
+    private static ConditionCode conditionOf(ShelterType shelterType) {
+        return shelterType == ShelterType.COLD ? ConditionCode.COLD_WARNING : ConditionCode.HEAT_WARNING;
+    }
+
+    /** 요일을 말하지 않았으면 모든 요일에, 말했으면 그 요일에만 적용한다 ("평일 폭염특보 시 21시까지" → 평일만) */
+    private static Set<DayCode> appliesTo(String remark) {
         Set<DayCode> mentioned = daysOf(remark);
-        Set<DayCode> appliesTo = mentioned.isEmpty() ? EnumSet.allOf(DayCode.class) : mentioned;
+        return mentioned.isEmpty() ? EnumSet.allOf(DayCode.class) : mentioned;
+    }
+
+    /** ① 규칙으로만 읽는다. LLM 을 부르지 않으므로 몇 번을 돌려도 비용이 없다 */
+    public Extension readByRule(ShelterType shelterType, String remark) {
+        ConditionCode condition = conditionOf(shelterType);
+        Set<DayCode> appliesTo = appliesTo(remark);
 
         // ①-1 규칙: "~까지"가 여러 번 나오면 가장 늦은 시각이 연장 마감이다 ("평소 18시까지, 특보 시 21시까지 연장" → 21시)
         LocalTime latest = null;
@@ -259,25 +274,46 @@ public class ShelterScheduleService {
                 daysOf(d.group(1)).forEach(day -> byDay.merge(day, end, (a, b) -> a.isAfter(b) ? a : b));
             }
         }
-        if (!byDay.isEmpty()) {
-            return extension(condition, byDay, Origin.RULE, null);
-        }
+        return byDay.isEmpty() ? null : extension(condition, byDay, Origin.RULE, null);
+    }
 
-        // ② LLM: 규칙이 못 읽었을 때만
+    /**
+     * ② LLM② 로 읽는다. 부르기 전에 "수첩"을 먼저 본다 (이슈 #3: 같은 문장을 쉼터마다 다시 물어 사용량이 넘쳤다):
+     *   전에 읽어 시간표에 넣어 둔 답이 있으면 그대로 쓰고, 전에 읽지 못한 문장이면 묻지 않고,
+     *   이번 수집에서 이미 물어본 문장이면 그 답을 다시 쓴다. 문장은 띄어쓰기만 무시하고 견준다.
+     */
+    @Transactional
+    public Extension readByLlm(Long sourceRecordId, ShelterType shelterType, String remark, LlmService.Quota remarkQuota) {
+        ConditionCode condition = conditionOf(shelterType);
+        Set<DayCode> appliesTo = appliesTo(remark);
+        String key = LlmService.remarkKey(TextUtil.maskPhone(remark));
+
+        if (remarkQuota != null) {
+            if (remarkQuota.getLearned() == null) {
+                remarkQuota.setLearned(learnedFromSchedules());
+                remarkQuota.setHopeless(llmService.hopelessRemarks());
+            }
+            LlmService.Learned known = remarkQuota.getLearned().get(LlmService.remarkKey(ParseUtil.cut(remark, 300)));
+            if (known != null) {
+                return extension(condition, known.closesByDay(), Origin.LLM, known.llmExecutionId());
+            }
+            if (remarkQuota.getHopeless().contains(key)) {
+                return null;
+            }
+        }
         if (!llmService.enabled()) {
             return null;
         }
-        // 같은 비고 문장은 이번 수집에서 한 번만 묻는다 (쉼터 수백 곳이 같은 문장을 쓴다 — 이슈 #3 의 사용량 초과 원인)
-        LlmService.Exec exec = remarkQuota == null ? null : remarkQuota.answered(remark);
+        LlmService.Exec exec = remarkQuota == null ? null : remarkQuota.answered(key);
         if (exec == null) {
             if (remarkQuota != null && !remarkQuota.take()) {
-                return null;                                  // 이번 수집의 LLM② 상한을 넘었거나, LLM 쪽 사용량이 다 찼다 → 미상으로 둔다
+                return null;                                  // 이번 상한을 넘었거나, LLM 쪽 사용량이 다 찼다 → 미상으로 둔다
             }
             exec = llmService.parseRemark(sourceRecordId, remark);
             if (remarkQuota != null) {
-                remarkQuota.remember(remark, exec);
+                remarkQuota.remember(key, exec);
                 if (exec.limited()) {
-                    remarkQuota.stop();                       // LLM 이 "사용량 초과"라고 답했다 → 이번 수집에서는 더 부르지 않는다
+                    remarkQuota.stop();                       // LLM 이 "사용량 초과"라고 답했다 → 이번에는 더 부르지 않는다
                 }
             }
         }
@@ -310,6 +346,25 @@ public class ShelterScheduleService {
             llmService.markFallback(exec.id());
             return null;
         }
+    }
+
+    /** 전에 LLM② 가 읽어 시간표에 넣어 둔 답들: 근거 원문(띄어쓰기 뺀 열쇠) → 요일별 시각. 같은 문장이면 가장 먼저 넣은 쉼터의 것을 쓴다 */
+    private Map<String, LlmService.Learned> learnedFromSchedules() {
+        Map<String, Long> ownerByKey = new HashMap<>();
+        Map<String, LlmService.Learned> learned = new HashMap<>();
+        for (ShelterSchedule row : shelterScheduleRepository.findByOriginAndCurrentTrueAndExtendedClosesAtIsNotNullOrderByScheduleId(Origin.LLM)) {
+            if (row.getEvidenceText() == null) {
+                continue;
+            }
+            String key = LlmService.remarkKey(row.getEvidenceText());
+            Long shelterId = row.getShelter().getShelterId();
+            if (!ownerByKey.computeIfAbsent(key, k -> shelterId).equals(shelterId)) {
+                continue;                                     // 같은 문장을 가진 다른 쉼터의 줄 — 한 쉼터 것만 본다
+            }
+            learned.computeIfAbsent(key, k -> new LlmService.Learned(new EnumMap<>(DayCode.class), row.getLlmExecutionId()))
+                    .closesByDay().put(row.getDayCode(), row.getExtendedClosesAt());
+        }
+        return learned;
     }
 
     /** 연장 줄을 요일마다 한 줄씩 넣는다. 같은 상황의 옛 연장 줄은 비활성화한다 */

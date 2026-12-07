@@ -3,6 +3,7 @@ package kr.ac.kopo.sumteo.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kr.ac.kopo.sumteo.client.LlmClient;
+import kr.ac.kopo.sumteo.constant.DayCode;
 import kr.ac.kopo.sumteo.constant.LlmFailReason;
 import kr.ac.kopo.sumteo.constant.LlmUseCase;
 import kr.ac.kopo.sumteo.constant.RecipientType;
@@ -18,8 +19,10 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,6 +55,15 @@ public class LlmService {
         }
     }
 
+    /** 전에 LLM② 가 읽어 둔 답 한 건: 요일별 연장 마감 시각과, 그 답을 낸 호출 기록 번호 */
+    public record Learned(Map<DayCode, LocalTime> closesByDay, Long llmExecutionId) {
+    }
+
+    /** 같은 문장인지 견줄 때 쓰는 열쇠: 띄어쓰기만 없앤다. 숫자·글자는 그대로 둔다 (숫자가 곧 우리가 읽으려는 답이므로) */
+    public static String remarkKey(String remark) {
+        return remark == null ? "" : remark.replaceAll("\\s+", "");
+    }
+
     /**
      * 수집 한 번에 LLM② 를 부를 수 있는 횟수 (기획안 6-2: 적재당 상한 200건).
      * take() 가 false 를 돌려주면 그 줄은 LLM 을 부르지 않고 미상으로 둔다. skipped = 그렇게 넘어간 줄 수.
@@ -62,6 +74,28 @@ public class LlmService {
         private int left;
         private int skipped;
         private final Map<String, Exec> answers = new HashMap<>();
+        private Map<String, Learned> learned;   // 전에 LLM② 가 읽어 시간표에 넣어 둔 답 (처음 필요할 때 한 번 읽는다)
+        private Set<String> hopeless;           // 전에 물어봤지만 읽지 못한 문장 — 다시 묻지 않는다
+
+        public Map<String, Learned> getLearned() {
+            return learned;
+        }
+
+        public void setLearned(Map<String, Learned> learned) {
+            this.learned = learned;
+        }
+
+        public Set<String> getHopeless() {
+            return hopeless;
+        }
+
+        public void setHopeless(Set<String> hopeless) {
+            this.hopeless = hopeless;
+        }
+
+        public int getLeft() {
+            return left;
+        }
 
         public Exec answered(String remark) {
             return answers.get(remark);
@@ -173,6 +207,32 @@ public class LlmService {
         Long id = record(LlmUseCase.REMARK_PARSE, sourceRecordId, null, null, user, result, formatOk, formatOk ? factOk : null);
         return new Exec(id, formatOk && factOk, json == null ? null : json.toString(),
                 result.failReason() == LlmFailReason.LIMIT_REACHED);
+    }
+
+    /**
+     * 전에 LLM② 에 물어봤지만 읽지 못한 비고 문장들 (띄어쓰기를 뺀 열쇠). 이 문장들은 다시 묻지 않는다.
+     * "읽지 못함" = 답은 왔는데 사실 검사에 떨어졌거나 연장 시각이 없었던 것, 또는 형식 오류가 3번 쌓인 것.
+     * 사용량 초과·시간 초과처럼 LLM 이 답을 못 한 경우는 세지 않는다 — 그건 다시 물어볼 일이다.
+     */
+    public Set<String> hopelessRemarks() {
+        Set<String> hopeless = new HashSet<>();
+        Map<String, Integer> formatFails = new HashMap<>();
+        for (LlmExecution x : llmExecutionRepository.findByUseCaseAndFallbackAppliedTrue(LlmUseCase.REMARK_PARSE)) {
+            String input = x.getInputMasked() == null ? "" : x.getInputMasked();
+            String key = remarkKey(input.startsWith("비고: ") ? input.substring(4) : input);
+            String raw = x.getRawOutput() == null ? "" : x.getRawOutput();
+            boolean llmDidNotAnswer = x.getFailReason() == LlmFailReason.LIMIT_REACHED || x.getFailReason() == LlmFailReason.TIMEOUT
+                    || raw.contains("429") || raw.contains("quota") || raw.contains("RESOURCE_EXHAUSTED");
+            if (llmDidNotAnswer) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(x.getFormatCheck())) {
+                hopeless.add(key);                                   // 형식은 맞았는데 쓸 수 없는 답
+            } else if (formatFails.merge(key, 1, Integer::sum) >= 3) {
+                hopeless.add(key);
+            }
+        }
+        return hopeless;
     }
 
     /** 글 안에 그 숫자가 "따로 떨어져" 있는가. hasNumber("120명, 21시", 2) = false, hasNumber("21시까지", 21) = true */

@@ -66,6 +66,16 @@ public class WalkRouteService {
         }
     }
 
+    /**
+     * 출발 좌표를 잊었을 때만(서버를 다시 켠 뒤) 대신 쓸 좌표를 넣어 둔다. 이미 기억하고 있으면 건드리지 않는다.
+     * 집 위치 기준 추천이면 등록된 집 위치를 넣는다 → 부모님 화면과 보호자 · 관리자의 안내 상세가 같은 출발점으로 계산한다.
+     */
+    public void rememberIfAbsent(Long runId, double lat, double lng) {
+        if (kakaoRouteClient.enabled()) {
+            starts.putIfAbsent(runId, new double[]{lat, lng});
+        }
+    }
+
     /** 추천된 곳(SELECTED)에 길 거리 · 걸어서 몇 분을 채운다. 채우지 못한 곳은 그대로 둔다 */
     public <T extends List<CandidateResponseDto>> T fill(T candidates) {
         return fill(candidates, null, null);

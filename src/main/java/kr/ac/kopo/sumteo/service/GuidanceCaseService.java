@@ -92,6 +92,7 @@ public class GuidanceCaseService {
     private final NotificationService notificationService;
     private final CareLinkService careLinkService;
     private final WebLinkTokenUtil webLinkTokenUtil;
+    private final WalkRouteService walkRouteService;
 
     @Value("${sumteo.guidance.link-hours}")
     private int linkHours;
@@ -359,6 +360,11 @@ public class GuidanceCaseService {
         RecommendationRun run = recommendationRunRepository.findFirstByCaseIdOrderByRunIdDesc(caseId).orElse(null);
         FindOneRecommendationResponseDto recommendation = run == null ? null
                 : new FindOneRecommendationResponseDto(run, recommendationService.candidatesOf(run));
+        // 집 위치 기준 추천이면 "걸어서 몇 분"의 출발점을 부모님 화면과 같게 (등록된 집 위치) 맞춰 둔다. 메모리에만 둔다
+        ElderProfile elder = guidanceCase.getElder();
+        if (run != null && run.getLocationSource() == LocationSource.REGISTERED && elder.getRegisteredLat() != null && elder.getRegisteredLng() != null) {
+            walkRouteService.rememberIfAbsent(run.getRunId(), elder.getRegisteredLat().doubleValue(), elder.getRegisteredLng().doubleValue());
+        }
         List<DeliverySummaryResponseDto> deliveries = notificationDeliveryRepository.findByGuidanceCase_CaseIdOrderByNotificationId(caseId).stream()
                 .map(delivery -> new DeliverySummaryResponseDto(delivery,
                         notificationAttemptRepository.countByNotificationId(delivery.getNotificationId())))

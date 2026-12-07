@@ -179,6 +179,7 @@ public class SumteoCheck {
         String csv2 = "시설명,주소,위도,경도,평일운영시간,비고\\n"
                 + "띄어쓴 시간 " + TAG + ",인천광역시 부평구 부평대로 2,37.5071,126.7211,9시 30분 ~ 오후 6시,평소 18시까지 운영하며 폭염특보 시 21시까지 연장\\n"
                 + "종일 운영 " + TAG + ",인천광역시 부평구 부평대로 3,37.5072,126.7212,00:00~24:00,\\n"
+                + "휴관 적힌 곳 " + TAG + ",인천광역시 부평구 부평대로 4,37.5074,126.7214,9시~18시,*월요일 휴관으로 월요일은 쉼터 미운영\\n"
                 + "군구 없는 주소 " + TAG + ",인천광역시 어딘가로 1,37.5073,126.7213,9시~18시,\\n";
         Res imported2 = call("POST", "/sources/import", adminToken, "{\"sourceName\":\"" + source + "\",\"datasetCode\":\"CHECK2\",\"shelterType\":\"HEAT\",\"csv\":\"" + csv2 + "\"}");
         expect(imported2, 200, "\"ok\":2", "운영시간을 다르게 적은 2줄도 정상으로 읽음");
@@ -190,6 +191,9 @@ public class SumteoCheck {
         expect(spaced, 200, "\"extendedClosesAt\":\"21:00:00\"", "비고에 '18시까지 … 21시까지' → 더 늦은 21시가 연장 마감");
         Res allDay = call("GET", "/shelters/" + number(call("GET", "/shelters?q=" + java.net.URLEncoder.encode("종일 운영 " + TAG, StandardCharsets.UTF_8), g1Token, null), "shelterId").orElse(-1L), g1Token, null);
         expect(allDay, 200, "\"closesAt\":\"23:59:00\"", "'00:00~24:00' → 23:59 마감 (문자에는 '자정')");
+        Res closure = call("GET", "/shelters/" + number(call("GET", "/shelters?q=" + java.net.URLEncoder.encode("휴관 적힌 곳 " + TAG, StandardCharsets.UTF_8), g1Token, null), "shelterId").orElse(-1L), g1Token, null);
+        expect(closure, 200, "\"validationStatus\":\"REVIEW\"", "비고에 휴관·미운영이 적힌 쉼터 → 시간표를 읽었어도 '확인 필요' (바로 추천에서 빠짐)");
+        check(closure.body().contains("비고에 휴관·미운영") && !closure.body().contains("\"validationStatus\":\"OK\""), "근거에 이유를 적고, 쓸 수 있는 시간표 줄은 남기지 않음");
 
         String map = "{\"sourceName\":\"" + source + "\",\"datasetCode\":\"CHECK\",\"rawHeader\":\"담당자메모\",\"mappedField\":\"%s\"}";
         expect(call("POST", "/sources/header-map", adminToken, map.formatted("ignore")), 200, "\"mapped\":true", "열 이름을 관리자가 직접 연결");

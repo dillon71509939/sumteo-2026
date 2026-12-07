@@ -162,6 +162,7 @@ public class ShelterScheduleService {
 
         boolean allOk = true;
         int validDays = 0;
+        boolean closureNoted = saysClosed(fields.get("remark"));   // 비고에 휴관·미운영 → 시간표를 읽었더라도 "확인 필요"로 둔다
         for (DayCode day : DayCode.values()) {
             String prefix = DAY_FIELD_PREFIX.get(day);
             String open = fields.get(prefix + "_open"), close = fields.get(prefix + "_close"), both = fields.get(prefix + "_hours");
@@ -181,6 +182,10 @@ public class ShelterScheduleService {
                 evidence = both;
             }
             boolean valid = opens != null && closes != null && closes.isAfter(opens);   // 다음 날로 넘어가는 운영(22시~06시)은 지원하지 않는다
+            if (valid && closureNoted) {
+                evidence = CLOSURE_NOTE + " " + evidence;
+            }
+            boolean usable = valid && !closureNoted;
             shelterScheduleRepository.save(ShelterSchedule.builder()
                     .shelter(shelter)
                     .sourceRecordId(sourceRecordId)
@@ -189,11 +194,11 @@ public class ShelterScheduleService {
                     .opensAt(valid ? opens : null)
                     .closesAt(valid ? closes : null)
                     .current(true)
-                    .validationStatus(valid ? ValidationStatus.OK : ValidationStatus.REVIEW)
+                    .validationStatus(usable ? ValidationStatus.OK : ValidationStatus.REVIEW)
                     .origin(Origin.RULE)
                     .evidenceText(ParseUtil.cut(evidence, 300))
                     .build());
-            if (valid) {
+            if (usable) {
                 validDays++;
             } else {
                 allOk = false;
@@ -214,11 +219,47 @@ public class ShelterScheduleService {
                 allOk = false;   // 읽지 못함 → 원문은 남아 있고, 사람이 확인해야 한다 (규칙 11)
             }
         }
-        shelter.changeHoursStatus(hoursStatus);
+        shelter.changeHoursStatus(closureNoted ? HoursStatus.UNKNOWN : hoursStatus);
         if (validDays == 0) {
             allOk = false;       // 쓸 수 있는 시간표가 하나도 없음
         }
         return allOk;
+    }
+
+    /** 시간표 근거 앞에 붙이는 표시 */
+    public static final String CLOSURE_NOTE = "[비고에 휴관·미운영]";
+
+    /**
+     * 비고에 "휴관 · 미운영 · 운영 중단 · 폐쇄"가 적혀 있는가.
+     * 이런 쉼터는 시간표가 멀쩡해도 그 날 닫혀 있을 수 있다 ("월요일 휴관으로 월요일은 미운영", "○○사업 시행에 따라 미운영").
+     * 어느 날이 쉬는 날인지까지는 읽지 않고, 운영시간을 "확인 필요"로 내려 바로 추천에서 뺀다 (닫힌 곳으로 보내지 않는 쪽을 택한다).
+     */
+    public static boolean saysClosed(String remark) {
+        if (remark == null) {
+            return false;
+        }
+        String text = remark.replaceAll("\\s+", "");
+        return text.contains("미운영") || text.contains("휴관") || text.contains("운영중단") || text.contains("운영중지") || text.contains("폐쇄");
+    }
+
+    /**
+     * 이미 들어와 있는 쉼터를 휴관·미운영 표시대로 내린다 (비고 다시 읽기가 쉼터마다 부른다).
+     * @return 이번에 내렸으면 true, 이미 내려져 있었으면 false
+     */
+    @Transactional
+    public boolean holdForClosure(Shelter shelter) {
+        boolean changed = false;
+        for (ShelterSchedule row : shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrueAndConditionCode(shelter.getShelterId(), ConditionCode.NORMAL)) {
+            if (row.getValidationStatus() == ValidationStatus.OK) {
+                row.holdForReview(CLOSURE_NOTE);
+                changed = true;
+            }
+        }
+        if (shelter.getHoursStatus() != HoursStatus.UNKNOWN) {
+            shelter.changeHoursStatus(HoursStatus.UNKNOWN);
+            changed = true;
+        }
+        return changed;
     }
 
     public static boolean looksLikeExtension(String remark) {

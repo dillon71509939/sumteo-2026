@@ -60,7 +60,7 @@ public class ShelterController {
     }
 
     @Operation(summary = "비고 전체 다시 읽기 (ADMIN)", description = "이미 들어온 쉼터의 비고를 다시 읽어 '특보 시 연장' 시각을 맞춥니다. 규칙으로 읽히는 문장은 전부, 못 읽는 문장은 LLM② 를 10번까지만 부릅니다 (같은 문장은 한 번만). 매일 수집 뒤에도 자동으로 돕니다")
-    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { checked, byRule, byLlm, waiting, llmCalls }")})
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { checked, byRule, byLlm, waiting, llmCalls, held }")})
     @PostMapping("/schedule/refresh")
     public ResponseEntity<?> refreshSchedules() {
         return ResponseUtil.SUCCESS(remarkRefreshService.refresh(10));

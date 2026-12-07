@@ -72,4 +72,13 @@ public class ShelterSchedule {
     public void retire() {
         this.current = false;
     }
+
+    /** 이 줄을 "확인 필요"로 내린다 (비고에 휴관·미운영이 적혀 있어 시간표만 믿을 수 없을 때). note 는 근거 원문 앞에 붙는다 */
+    public void holdForReview(String note) {
+        this.validationStatus = ValidationStatus.REVIEW;
+        if (this.evidenceText == null || !this.evidenceText.startsWith(note)) {
+            String text = note + " " + (this.evidenceText == null ? "" : this.evidenceText);
+            this.evidenceText = text.length() > 300 ? text.substring(0, 300) : text.trim();
+        }
+    }
 }

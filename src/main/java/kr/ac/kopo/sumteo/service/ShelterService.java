@@ -103,7 +103,7 @@ public class ShelterService {
     }
 
     /** 비고 다시 읽기의 쉼터 한 곳 결과 */
-    public enum Refreshed { NO_REMARK, SAME, BY_RULE, BY_LLM, WAITING }
+    public enum Refreshed { NO_REMARK, SAME, HELD, BY_RULE, BY_LLM, WAITING }
 
     /**
      * 쉼터 한 곳의 비고를 다시 읽어 연장 시각을 맞춘다 (RemarkRefreshService 가 쉼터마다 부른다).
@@ -117,6 +117,9 @@ public class ShelterService {
             return Refreshed.NO_REMARK;
         }
         String remark = remarkOf(shelter.getCurrentSourceRecord().getRawPayload());
+        if (ShelterScheduleService.saysClosed(remark)) {   // 휴관·미운영이 적힌 곳은 연장 시각을 볼 것 없이 바로 추천에서 내린다
+            return shelterScheduleService.holdForClosure(shelter) ? Refreshed.HELD : Refreshed.SAME;
+        }
         if (remark == null || !ShelterScheduleService.looksLikeExtension(remark)) {
             return Refreshed.NO_REMARK;
         }

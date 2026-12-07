@@ -44,10 +44,13 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class LlmService {
 
-    public static final String PROMPT_VERSION = "v1";
+    public static final String PROMPT_VERSION = "v2";
 
     /** 시설 이름처럼 보이는 낱말(…도서관 · …경로당 …). 안내문에 이런 낱말이 있으면 우리가 준 쉼터 이름의 일부여야 한다 */
     private static final Pattern PLACE_WORD = Pattern.compile("[가-힣A-Za-z0-9]*(?:도서관|경로당|노인정|복지관|센터|회관|민원실|보건소|은행)");
+
+    /** 2차 알림 문장에 꼭 있어야 하는 말: 부모님이 아직 열지 않으셨다 ("열지 않으셨", "열어 보지 않으셨", "안 여셨") */
+    private static final Pattern NOT_OPENED = Pattern.compile("열지\\s*(?:않|못)|열어\\s*보지\\s*(?:않|못)|안\\s*여[셨시]|확인하지\\s*(?:않|못)");
 
     /** 호출 1번의 결과. id = llm_execution 번호, ok = 검사를 모두 통과해 써도 되는가, text = 쓸 값 */
     public record Exec(Long id, boolean ok, String text, boolean limited) {
@@ -277,35 +280,46 @@ public class LlmService {
     /**
      * facts(사실)만 주고 문장을 받은 뒤, 받은 문장을 다시 읽어 검사한다 (기획안 6-2: "생성문을 규칙 파서로 다시 읽어 대조").
      * @param shown 이 문장에 적어도 되는 쉼터들. 이름과 마감 시각은 반드시 그대로 있어야 하고, 이 밖의 장소·시각·거리가 있으면 탈락
+     *
+     * 2차 알림(MESSAGE_ESCALATION)은 "부모님이 아직 열지 않으셨다"가 알림의 전부다. 실서버에서 LLM 이 이 말을 빼고
+     * 1차 알림과 같은 문장("문자가 함께 갔으니 전화해 주세요")을 쓴 일이 있어, 그 말이 없으면 떨어뜨리고 기본 문장을 쓴다.
      */
     public Exec composeMessage(Long caseId, Long runId, LlmUseCase useCase, RecipientType audience,
                                Map<String, Object> facts, List<RecommendationService.Selected> shown) {
         String system = "너는 폭염·한파·미세먼지 안내문을 쓰는 도우미다. 주어진 사실(JSON)만 사용하고 새로운 장소·시각·수치를 절대 만들지 마라. "
                 + (audience == RecipientType.ELDER
-                ? "어르신용: 존댓말, 2~3문장, 90자 이내, 쉼터 이름과 마감 시각을 그대로 적고 마지막에 '지도 보기 ▶' 를 둔다."
-                : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말하고, nearest_shelter 가 있으면 그 이름과 마감 시각을 그대로 적고, "
-                + "부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다.")
+                ? "어르신용: 존댓말, 2~3문장, 90자 이내. nearest_shelter 가 있으면 그 이름과 마감 시각을 그대로 적고, "
+                + "more_count 가 있으면 '그 밖에 N곳이 더 있어요'라고만 덧붙인다(다른 쉼터 이름은 쓰지 않는다). 마지막에 '지도 보기 ▶' 를 둔다."
+                : useCase == LlmUseCase.MESSAGE_ESCALATION
+                ? "자녀용 2차 알림: 2문장, 100자 이내. 부모님이 안내 문자를 아직 '열지 않으셨다'는 것을 반드시 그 말로 적고, 확인 전화를 권한다. "
+                + "'문자가 함께 갔다'는 말은 쓰지 않는다."
+                : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말하고, nearest_shelter 가 있으면 그 이름과 마감 시각을 그대로 적고 "
+                + "walk_minutes 가 있으면 '걸어서 약 N분'이라고 적는다. 부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다. '대피'라는 말은 쓰지 않는다.")
                 + " 결과는 문장만 출력한다.";
         String user = TextUtil.maskPhone(toJson(facts));
         LlmClient.Result result = llmClient.complete(system, user);
 
         boolean formatOk = result.ok() && result.text() != null && !result.text().isBlank() && result.text().length() <= 300;
-        boolean factOk = formatOk && factCheck(result.text(), shown);
-        Long id = record(useCase, null, caseId, runId, user, result, formatOk, formatOk ? factOk : null);
+        LlmFailReason problem = !formatOk ? null
+                : useCase == LlmUseCase.MESSAGE_ESCALATION && !NOT_OPENED.matcher(result.text()).find() ? LlmFailReason.MISSING_FACT
+                : factProblem(result.text(), shown);
+        boolean factOk = formatOk && problem == null;
+        Long id = record(useCase, null, caseId, runId, user, result, formatOk, formatOk ? factOk : null, problem);
         return new Exec(id, formatOk && factOk, formatOk ? result.text().trim() : null);
     }
 
     /**
-     * LLM 이 쓴 문장이 우리가 준 사실만 담고 있는가. 넷 중 하나라도 어긋나면 false.
+     * LLM 이 쓴 문장이 우리가 준 사실만 담고 있는가. 넷 중 하나라도 어긋나면 그 이유를 돌려준다 (다 맞으면 null).
+     *   ①이 어긋나면 MISSING_FACT(줘야 할 사실을 빠뜨림), ②③④가 어긋나면 UNKNOWN_FACT(준 적 없는 사실을 씀).
      *   ① 준 쉼터의 이름과 마감 시각("밤 9시")이 글자 그대로 있다
      *   ② 문장에 적힌 시각은 모두 준 마감 시각이다        (없는 시각을 지어내지 않았다)
      *   ③ 문장에 적힌 거리는 모두 준 거리다                (없는 거리를 지어내지 않았다)
      *   ④ 시설 이름처럼 보이는 낱말은 모두 준 쉼터 이름의 일부다  (없는 시설을 지어내지 않았다)
      */
-    private static boolean factCheck(String text, List<RecommendationService.Selected> shown) {
+    private static LlmFailReason factProblem(String text, List<RecommendationService.Selected> shown) {
         for (RecommendationService.Selected shelter : shown) {                                    // ①
             if (!text.contains(shelter.name()) || !text.contains(TextUtil.koTime(shelter.closesAt()))) {
-                return false;
+                return LlmFailReason.MISSING_FACT;
             }
         }
         for (int[] time : ParseUtil.timesIn(text)) {                                              // ②
@@ -313,22 +327,22 @@ public class LlmService {
             boolean known = shown.stream().anyMatch(shelter -> shelter.closesAt() != null
                     && shelter.closesAt().getHour() % 12 == time[0] % 12 && shelter.closesAt().getMinute() == time[1]);
             if (!known) {
-                return false;
+                return LlmFailReason.UNKNOWN_FACT;
             }
         }
         for (int distance : ParseUtil.distancesIn(text)) {                                        // ③
             if (shown.stream().noneMatch(shelter -> shelter.distanceM() == distance)) {
-                return false;
+                return LlmFailReason.UNKNOWN_FACT;
             }
         }
         Matcher place = PLACE_WORD.matcher(text);                                                 // ④
         while (place.find()) {
             String word = place.group();
             if (shown.stream().noneMatch(shelter -> shelter.name().replace(" ", "").contains(word))) {
-                return false;
+                return LlmFailReason.UNKNOWN_FACT;
             }
         }
-        return true;
+        return null;
     }
 
     /** 부르는 쪽이 LLM 결과 대신 템플릿·미상을 썼을 때 표시한다 */
@@ -341,13 +355,19 @@ public class LlmService {
     /** @param input LLM 에 실제로 보낸 글 (이미 전화번호를 가린 것). 보낸 것과 남긴 것이 같아야 나중에 따져 볼 수 있다 */
     private Long record(LlmUseCase useCase, Long sourceRecordId, Long caseId, Long runId, String input,
                         LlmClient.Result result, boolean formatOk, Boolean factOk) {
+        return record(useCase, sourceRecordId, caseId, runId, input, result, formatOk, factOk, LlmFailReason.UNKNOWN_FACT);
+    }
+
+    /** @param factReason 사실 검사에 떨어졌을 때 남길 이유 (빠뜨림 MISSING_FACT / 없는 사실 UNKNOWN_FACT) */
+    private Long record(LlmUseCase useCase, Long sourceRecordId, Long caseId, Long runId, String input,
+                        LlmClient.Result result, boolean formatOk, Boolean factOk, LlmFailReason factReason) {
         LlmFailReason failReason = null;
         if (!result.ok()) {
             failReason = result.failReason() == null ? LlmFailReason.PARSE_ERROR : result.failReason();
         } else if (!formatOk) {
             failReason = LlmFailReason.PARSE_ERROR;
         } else if (Boolean.FALSE.equals(factOk)) {
-            failReason = LlmFailReason.UNKNOWN_FACT;
+            failReason = factReason == null ? LlmFailReason.UNKNOWN_FACT : factReason;
         }
         LlmExecution execution = LlmExecution.builder()
                 .sourceRecordId(sourceRecordId)

@@ -77,7 +77,9 @@ public class MessageService {
         String template = template(facts, audience, type, risk, link);
         // 조건부 안내(운영시간 모름 · 회원제 경로당)는 주의 문구가 빠지면 안 되므로 LLM 에 맡기지 않고 기본 문장을 쓴다
         boolean conditional = !facts.selected().isEmpty() && facts.selected().get(0).conditional();
-        if (!llmService.enabled() || type == NotificationType.LIFTED || (conditional && type == NotificationType.FIRST)) {
+        // 집 위치가 없어 추천을 돌리지 못한 안내도 "위치를 등록해 주세요"가 빠지면 안 되므로 기본 문장을 쓴다
+        boolean noLocation = facts.mode() == GuidanceMode.SHELTER && !facts.located() && type == NotificationType.FIRST;
+        if (!llmService.enabled() || type == NotificationType.LIFTED || noLocation || (conditional && type == NotificationType.FIRST)) {
             return new Message(template, Origin.RULE, null);
         }
 
@@ -87,21 +89,30 @@ public class MessageService {
         given.put("risk", risk);
         given.put("type", type.name());
         boolean withShelter = facts.mode() == GuidanceMode.SHELTER && type == NotificationType.FIRST && !facts.selected().isEmpty();
-        // 부모님께는 추천된 곳 전부, 자녀에게는 가장 가까운 한 곳만 알려 준다
-        List<RecommendationService.Selected> shown = !withShelter ? List.of()
-                : audience == RecipientType.ELDER ? facts.selected() : facts.selected().subList(0, 1);
-        List<Map<String, Object>> shelters = new ArrayList<>();
-        for (RecommendationService.Selected s : shown) {
-            shelters.add(Map.of("name", s.name(), "closes", TextUtil.koTime(s.closesAt()), "distance_m", s.distanceM()));
+        // 문장에는 가장 가까운 한 곳만 적는다 (기본 문장과 같다). 부모님 문자는 90자라 세 곳을 다 적으라고 하면
+        // LLM 이 한두 곳을 빼먹어 검사에 떨어졌다 → 나머지는 "그 밖에 N곳"으로만 알리고, 전부는 링크의 지도에 나온다
+        List<RecommendationService.Selected> shown = !withShelter ? List.of() : facts.selected().subList(0, 1);
+        Map<String, Object> nearest = new LinkedHashMap<>();
+        if (withShelter) {
+            RecommendationService.Selected s = shown.get(0);
+            nearest.put("name", s.name());
+            nearest.put("closes", TextUtil.koTime(s.closesAt()));
+            nearest.put("distance_m", s.distanceM());
+            if (audience == RecipientType.GUARDIAN && s.walkMinutes() != null) {
+                nearest.put("walk_minutes", s.walkMinutes());
+            }
         }
         if (audience == RecipientType.ELDER) {
             if (withShelter) {
-                given.put("shelters", shelters);
+                given.put("nearest_shelter", nearest);
+                if (facts.selected().size() > 1) {
+                    given.put("more_count", facts.selected().size() - 1);
+                }
             }
             given.put("advice", riskType.getAdvice());
         } else {
             if (withShelter) {
-                given.put("nearest_shelter", shelters.get(0));
+                given.put("nearest_shelter", nearest);
             }
             given.put("situation", type == NotificationType.ESCALATION ? "부모님이 안내를 아직 열지 않음" : "부모님께 안내 문자가 함께 발송됨");
             given.put("ask", "확인 전화 한 번 부탁");
@@ -174,7 +185,7 @@ public class MessageService {
                 } else if (facts.located()) {
                     sb.append(" 지금 열려 있는 가까운 쉼터를 찾지 못했어요.");
                 } else {
-                    sb.append(" 아래 지도에서 가까운 쉼터를 찾아보세요.");   // 집 위치가 없어 추천을 돌리지 못함
+                    sb.append(" 아래 링크에서 '지금 내 위치로 찾기'를 누르시면 가까운 쉼터를 찾아 드려요.");   // 집 위치가 없어 추천을 돌리지 못함
                 }
             }
             sb.append(" ").append(riskType.getAdvice());
@@ -209,6 +220,8 @@ public class MessageService {
                     .append(TextUtil.josa(nearest.name(), "이", "가")).append(" ").append(TextUtil.koTime(nearest.closesAt())).append("까지 열어요.");
         } else if (shelterMode && facts.located()) {
             sb.append(" ").append(who).append(" 댁 가까이에는 지금 열려 있는 쉼터를 찾지 못했어요.");
+        } else if (shelterMode) {
+            sb.append(" 집 위치가 등록되지 않아 쉼터는 안내하지 못했어요. 부모님 정보에서 집 위치를 등록해 주세요.");
         }
         sb.append(" ").append(who).append("께 문자가 함께 갔으니 확인 전화 한 번 부탁드려요.");
         return sb.toString();

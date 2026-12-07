@@ -5,10 +5,12 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import kr.ac.kopo.sumteo.dto.guidance.FindOneGuidanceCaseResponseDto;
 import kr.ac.kopo.sumteo.dto.guidance.GenerateGuidanceCaseRequestDto;
 import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
 import kr.ac.kopo.sumteo.service.GuidanceCaseService;
 import kr.ac.kopo.sumteo.service.GuidanceFlowService;
+import kr.ac.kopo.sumteo.service.WalkRouteService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ public class GuidanceCaseController {
 
     private final GuidanceCaseService guidanceCaseService;
     private final GuidanceFlowService guidanceFlowService;
+    private final WalkRouteService walkRouteService;
 
     @Operation(summary = "안내 만들기 다시 실행 (ADMIN)", description = "특보를 넣으면 자동으로 실행되지만, 그 뒤에 등록·동의한 부모님이 있으면 다시 돌릴 수 있습니다.")
     @ApiResponses({
@@ -49,6 +52,12 @@ public class GuidanceCaseController {
     })
     @GetMapping("/{caseId}")
     public ResponseEntity<?> findOne(@AuthenticationPrincipal JwtPrincipal loginUser, @PathVariable Long caseId) {
-        return ResponseUtil.SUCCESS(guidanceCaseService.findOne(loginUser, caseId));
+        FindOneGuidanceCaseResponseDto response = guidanceCaseService.findOne(loginUser, caseId);
+        // 부모님 화면과 같은 "걸어서 몇 분"(실제 길 기준)을 보여 준다. 전에는 여기만 직선거리 어림값이라 두 화면의 분이 달랐다
+        if (response.getRecommendation() != null) {
+            walkRouteService.fill(response.getRecommendation().getCandidates(),
+                    response.getRecommendation().getQueryLat(), response.getRecommendation().getQueryLng());
+        }
+        return ResponseUtil.SUCCESS(response);
     }
 }

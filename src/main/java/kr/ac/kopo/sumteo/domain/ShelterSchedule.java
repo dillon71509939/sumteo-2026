@@ -73,6 +73,28 @@ public class ShelterSchedule {
         this.current = false;
     }
 
+    /**
+     * 이 줄에 "쉬는 날" 표시를 붙이고 다시 쓸 수 있게 한다 (비고가 "월요일 휴관"처럼 쉬는 요일을 밝힌 경우).
+     * 통째로 내렸던 줄(holdForReview)이면 그 표시를 지우고, 시각이 읽혀 있으면 정상으로 되돌린다.
+     * @return 바뀐 것이 있으면 true
+     */
+    public boolean markClosedDays(String marker, String holdNote) {
+        String text = this.evidenceText == null ? "" : this.evidenceText;
+        if (text.startsWith(holdNote)) {
+            text = text.substring(holdNote.length()).trim();
+        }
+        if (text.startsWith("[쉬는 날 ")) {
+            text = text.substring(text.indexOf(']') + 1).trim();
+        }
+        String wanted = (marker + " " + text).trim();
+        wanted = wanted.length() > 300 ? wanted.substring(0, 300) : wanted;
+        ValidationStatus status = this.opensAt != null && this.closesAt != null ? ValidationStatus.OK : this.validationStatus;
+        boolean changed = !wanted.equals(this.evidenceText) || status != this.validationStatus;
+        this.evidenceText = wanted;
+        this.validationStatus = status;
+        return changed;
+    }
+
     /** 이 줄을 "확인 필요"로 내린다 (비고에 휴관·미운영이 적혀 있어 시간표만 믿을 수 없을 때). note 는 근거 원문 앞에 붙는다 */
     public void holdForReview(String note) {
         this.validationStatus = ValidationStatus.REVIEW;

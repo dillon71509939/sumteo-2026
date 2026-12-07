@@ -21,8 +21,15 @@ public class FindAllShelterResponseDto {
     private final CoordinateStatus coordinateStatus;
     private final Boolean isActive;
     private final String regionName;
+    /** 비고의 휴관·미운영 때문에 운영시간을 달리 보는 곳이면 그 내용 ("쉬는 날 월" · "통째로 쉼 (확인 필요)"). closure 로 거를 때만 채운다 */
+    private final String closureNote;
 
     public FindAllShelterResponseDto(Shelter shelter) {
+        this(shelter, null);
+    }
+
+    public FindAllShelterResponseDto(Shelter shelter, String closureNote) {
+        this.closureNote = closureNote;
         this.shelterId = shelter.getShelterId();
         this.shelterName = shelter.getShelterName();
         this.address = shelter.getAddress();

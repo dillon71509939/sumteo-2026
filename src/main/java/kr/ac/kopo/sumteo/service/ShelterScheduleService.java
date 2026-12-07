@@ -24,6 +24,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -44,6 +45,11 @@ public class ShelterScheduleService {
     public record Hours(boolean known, LocalTime opens, LocalTime closes) {
         public static Hours unknown() {
             return new Hours(false, null, null);
+        }
+
+        /** 그 날은 쉬는 날 — 시간표는 알지만 하루 종일 닫혀 있다 (openAt 이 언제나 false) */
+        public static Hours closedAllDay() {
+            return new Hours(true, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT);
         }
 
         public boolean openAt(LocalTime time) {
@@ -129,8 +135,11 @@ public class ShelterScheduleService {
                 || normal.getOpensAt() == null || normal.getClosesAt() == null) {
             return Hours.unknown();
         }
-        LocalTime closes = normal.getClosesAt();
         DayCode today = holidayService.dayCode(date);
+        if (closedOn(normal.getEvidenceText(), date, today)) {
+            return Hours.closedAllDay();   // 비고에 "월요일 휴관"이라고 적힌 곳의 월요일
+        }
+        LocalTime closes = normal.getClosesAt();
         if (warning) {
             ConditionCode condition = riskType == RiskType.COLD ? ConditionCode.COLD_WARNING : ConditionCode.HEAT_WARNING;
             LocalTime extended = shelterScheduleRepository
@@ -162,7 +171,8 @@ public class ShelterScheduleService {
 
         boolean allOk = true;
         int validDays = 0;
-        boolean closureNoted = saysClosed(fields.get("remark"));   // 비고에 휴관·미운영 → 시간표를 읽었더라도 "확인 필요"로 둔다
+        Closure closure = closureOf(fields.get("remark"));
+        boolean closureNoted = closure != null && closure.whole();   // 통째로 쉰다 → 시간표를 읽었더라도 "확인 필요"로 둔다
         for (DayCode day : DayCode.values()) {
             String prefix = DAY_FIELD_PREFIX.get(day);
             String open = fields.get(prefix + "_open"), close = fields.get(prefix + "_close"), both = fields.get(prefix + "_hours");
@@ -184,6 +194,8 @@ public class ShelterScheduleService {
             boolean valid = opens != null && closes != null && closes.isAfter(opens);   // 다음 날로 넘어가는 운영(22시~06시)은 지원하지 않는다
             if (valid && closureNoted) {
                 evidence = CLOSURE_NOTE + " " + evidence;
+            } else if (valid && closure != null) {
+                evidence = closure.marker() + " " + evidence;   // 쉬는 요일만 적힌 곳 → 그 날만 닫힌 것으로 본다 (hours)
             }
             boolean usable = valid && !closureNoted;
             shelterScheduleRepository.save(ShelterSchedule.builder()
@@ -230,36 +242,112 @@ public class ShelterScheduleService {
     public static final String CLOSURE_NOTE = "[비고에 휴관·미운영]";
 
     /**
-     * 비고에 "휴관 · 미운영 · 운영 중단 · 폐쇄"가 적혀 있는가.
-     * 이런 쉼터는 시간표가 멀쩡해도 그 날 닫혀 있을 수 있다 ("월요일 휴관으로 월요일은 미운영", "○○사업 시행에 따라 미운영").
-     * 어느 날이 쉬는 날인지까지는 읽지 않고, 운영시간을 "확인 필요"로 내려 바로 추천에서 뺀다 (닫힌 곳으로 보내지 않는 쪽을 택한다).
+     * 비고가 말하는 휴관·미운영.
+     *   whole = true  어느 날인지 알 수 없거나 통째로 쉰다 → 운영시간을 "확인 필요"로 내려 바로 추천에서 뺀다
+     *   whole = false 쉬는 날을 읽었다(days) → 그 날만 닫힌 것으로 본다. days 의 글자: 월 화 수 목 금 토 일 공휴일
      */
-    public static boolean saysClosed(String remark) {
-        if (remark == null) {
-            return false;
+    public record Closure(boolean whole, Set<String> days) {
+        /** 시간표 근거 앞에 붙이는 표시: "[쉬는 날 월,공휴일]". hours() 가 이 표시를 읽어 그 날을 닫힌 날로 본다 */
+        public String marker() {
+            return "[쉬는 날 " + String.join(",", days) + "]";
         }
-        String text = remark.replaceAll("\\s+", "");
-        return text.contains("미운영") || text.contains("휴관") || text.contains("운영중단") || text.contains("운영중지") || text.contains("폐쇄");
     }
 
+    private static final String CLOSED_WORD = "휴관|휴무|미운영|운영중단|운영중지|폐쇄";
+    /** "쉰다"는 말 하나하나 */
+    private static final Pattern CLOSED = Pattern.compile(CLOSED_WORD);
+    /** 요일에 붙은 "쉰다": "월요일 휴관", "월요일은 한파쉼터 미운영", "토·일요일 및 공휴일 휴무", "주말 휴관" */
+    private static final Pattern CLOSED_DAY = Pattern.compile(
+            "((?:(?:[월화수목금토일](?:요일)?|주말|공휴일)[,·/및과와]?)*(?:[월화수목금토일]요일|주말|공휴일))(?:(?!운영)[^.,;\\n\\d]){0,10}?(" + CLOSED_WORD + ")");
+    private static final Pattern DAY_TOKEN = Pattern.compile("공휴일|주말|[월화수목금토일]");
+
     /**
-     * 이미 들어와 있는 쉼터를 휴관·미운영 표시대로 내린다 (비고 다시 읽기가 쉼터마다 부른다).
-     * @return 이번에 내렸으면 true, 이미 내려져 있었으면 false
+     * 비고에서 휴관·미운영을 읽는다. 그런 말이 없으면 null.
+     * "휴관·미운영·운영중단·폐쇄"가 전부 요일에 붙어 있을 때만 "그 요일에 쉰다"로 읽고, 하나라도 요일 없이 나오면 통째로 쉬는 것으로 본다
+     * ("월요일 휴관" → 월요일만 / "○○사업 시행에 따라 미운영" → 통째로). 헷갈리면 닫힌 쪽으로 읽는다.
+     * "휴무"는 요일에 붙었을 때만 센다("공휴일 휴무" → 공휴일만). 요일 없는 "휴무"는 무엇이 쉬는지 알 수 없어 건드리지 않는다.
      */
-    @Transactional
-    public boolean holdForClosure(Shelter shelter) {
-        boolean changed = false;
-        for (ShelterSchedule row : shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrueAndConditionCode(shelter.getShelterId(), ConditionCode.NORMAL)) {
-            if (row.getValidationStatus() == ValidationStatus.OK) {
-                row.holdForReview(CLOSURE_NOTE);
-                changed = true;
+    public static Closure closureOf(String remark) {
+        if (remark == null) {
+            return null;
+        }
+        String text = remark.replaceAll("\\s+", "");
+        Set<String> days = new java.util.LinkedHashSet<>();
+        Matcher byDay = CLOSED_DAY.matcher(text);
+        int attachedStrong = 0;   // 요일에 붙은 "휴관·미운영…" ("휴무"는 따로 센다)
+        while (byDay.find()) {
+            if (!byDay.group(2).equals("휴무")) {
+                attachedStrong++;
+            }
+            Matcher token = DAY_TOKEN.matcher(byDay.group(1).replace("요일", ""));
+            while (token.find()) {
+                if (token.group().equals("주말")) {
+                    days.add("토");
+                    days.add("일");
+                } else {
+                    days.add(token.group());
+                }
             }
         }
-        if (shelter.getHoursStatus() != HoursStatus.UNKNOWN) {
-            shelter.changeHoursStatus(HoursStatus.UNKNOWN);
+        int strong = 0;           // 비고 전체의 "휴관·미운영…"
+        Matcher any = CLOSED.matcher(text);
+        while (any.find()) {
+            if (!any.group().equals("휴무")) {
+                strong++;
+            }
+        }
+        if (strong > attachedStrong) {
+            return new Closure(true, Set.of());   // 요일 없이 "미운영"이라고만 적힌 데가 있다 → 통째로
+        }
+        return days.isEmpty() ? null : new Closure(false, days);
+    }
+
+    /** 그 날이 근거에 적힌 "쉬는 날"인가. 공휴일은 요일과 상관없이 "공휴일"로 본다 */
+    private static boolean closedOn(String evidence, LocalDate date, DayCode today) {
+        if (evidence == null || !evidence.startsWith("[쉬는 날 ")) {
+            return false;
+        }
+        List<String> days = List.of(evidence.substring("[쉬는 날 ".length(), evidence.indexOf(']')).split(","));
+        String weekday = String.valueOf("월화수목금토일".charAt(date.getDayOfWeek().getValue() - 1));
+        return days.contains(weekday) || (today == DayCode.HOLIDAY && days.contains("공휴일"));
+    }
+
+    /** 이미 들어와 있는 쉼터에 휴관·미운영을 반영한 결과 */
+    public enum Held { NOTHING, WHOLE, DAYS }
+
+    /**
+     * 이미 들어와 있는 쉼터를 비고의 휴관·미운영대로 맞춘다 (비고 다시 읽기가 쉼터마다 부른다).
+     *   통째로 쉼  → 평소 시간표를 "확인 필요"로 내린다
+     *   쉬는 요일  → 시간표는 그대로 쓰되 "쉬는 날" 표시를 붙인다. 전에 통째로 내렸던 곳이면 되살린다
+     * @return 이번에 바꾼 것이 있으면 그 종류, 이미 맞춰져 있으면 NOTHING
+     */
+    @Transactional
+    public Held holdForClosure(Shelter shelter, Closure closure) {
+        boolean changed = false;
+        List<ShelterSchedule> rows = shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrueAndConditionCode(shelter.getShelterId(), ConditionCode.NORMAL);
+        if (closure.whole()) {
+            for (ShelterSchedule row : rows) {
+                if (row.getValidationStatus() == ValidationStatus.OK) {
+                    row.holdForReview(CLOSURE_NOTE);
+                    changed = true;
+                }
+            }
+            if (shelter.getHoursStatus() != HoursStatus.UNKNOWN) {
+                shelter.changeHoursStatus(HoursStatus.UNKNOWN);
+                changed = true;
+            }
+            return changed ? Held.WHOLE : Held.NOTHING;
+        }
+        boolean anyUsable = false;
+        for (ShelterSchedule row : rows) {
+            changed |= row.markClosedDays(closure.marker(), CLOSURE_NOTE);
+            anyUsable |= row.getValidationStatus() == ValidationStatus.OK;
+        }
+        if (anyUsable && shelter.getHoursStatus() == HoursStatus.UNKNOWN) {
+            shelter.changeHoursStatus(HoursStatus.VERIFIED);
             changed = true;
         }
-        return changed;
+        return changed ? Held.DAYS : Held.NOTHING;
     }
 
     public static boolean looksLikeExtension(String remark) {

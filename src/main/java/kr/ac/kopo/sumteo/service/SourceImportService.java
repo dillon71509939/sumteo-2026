@@ -54,6 +54,8 @@ public class SourceImportService {
 
     @Value("${sumteo.llm.remark-limit}")
     private int remarkLimit;
+    @Value("${sumteo.llm.remark-gap-ms}")
+    private long remarkGapMs;
     @Value("${sumteo.public-data.sido}")
     private String sido;
     @Value("${sumteo.public-data.shelter-max-pages}")
@@ -173,7 +175,7 @@ public class SourceImportService {
         // ② 줄마다 처리
         int ok = 0, review = 0, rejected = 0, unchanged = 0;
         Set<String> keysInThisBatch = new HashSet<>();
-        LlmService.Quota remarkQuota = new LlmService.Quota(remarkLimit);   // LLM② 는 이번 수집에서 이 횟수까지만
+        LlmService.Quota remarkQuota = new LlmService.Quota(remarkLimit, remarkGapMs);   // LLM② 는 이번 수집에서 이 횟수까지만
         for (RawRow row : rows) {
             LoadResult result = sourceRecordService.loadOne(batchId, sourceName, datasetCode, shelterType, row, headerMap, regionIdByName, keysInThisBatch, remarkQuota);
             switch (result) {

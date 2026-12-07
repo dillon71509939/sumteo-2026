@@ -22,15 +22,16 @@ public class ShelterController {
     private final ShelterService shelterService;
     private final RemarkRefreshService remarkRefreshService;
 
-    @Operation(summary = "쉼터 목록", description = "regionId · type(HEAT·COLD) · q(이름·주소) 로 거르고 sort 로 정렬합니다 (region 지역순 · hours 운영시간 확인된 곳 먼저 · capacity 수용 인원 많은 순 · 없으면 최근 등록순). page(1부터)를 주면 한 쪽에 100곳씩, 안 주면 앞에서 300곳")
+    @Operation(summary = "쉼터 목록", description = "regionId · type(HEAT·COLD) · q(이름·주소) 로 거르고 sort 로 정렬합니다 (region 지역순 · hours 운영시간 확인된 곳 먼저 · capacity 수용 인원 많은 순 · 없으면 최근 등록순). page(1부터)를 주면 한 쪽에 100곳씩, 안 주면 앞에서 300곳. closure=true 면 비고에 휴관·미운영이 적힌 곳만(줄마다 closureNote)")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: [ { shelterId, shelterName, address, … } ]")})
     @GetMapping
     public ResponseEntity<?> findAllShelter(@RequestParam(required = false) Long regionId,
                                             @RequestParam(required = false) ShelterType type,
                                             @RequestParam(required = false) String q,
                                             @RequestParam(required = false) String sort,
-                                            @RequestParam(required = false) Integer page) {
-        return ResponseUtil.SUCCESS(shelterService.findAllShelter(regionId, type, q, sort, page));
+                                            @RequestParam(required = false) Integer page,
+                                            @RequestParam(defaultValue = "false") boolean closure) {
+        return ResponseUtil.SUCCESS(shelterService.findAllShelter(regionId, type, q, sort, page, closure));
     }
 
     @Operation(summary = "쉼터 수 (쪽 넘김용)", description = "목록과 같은 조건(regionId · type · q)에 맞는 쉼터 수와 한 쪽의 크기")
@@ -38,8 +39,9 @@ public class ShelterController {
     @GetMapping("/count")
     public ResponseEntity<?> countShelter(@RequestParam(required = false) Long regionId,
                                           @RequestParam(required = false) ShelterType type,
-                                          @RequestParam(required = false) String q) {
-        return ResponseUtil.SUCCESS(shelterService.countShelter(regionId, type, q));
+                                          @RequestParam(required = false) String q,
+                                          @RequestParam(defaultValue = "false") boolean closure) {
+        return ResponseUtil.SUCCESS(shelterService.countShelter(regionId, type, q, closure));
     }
 
     @Operation(summary = "쉼터 위치 (지도용)", description = "쓰고 있는 쉼터 전부의 좌표와 추천 반경(radiusM). 관리자 지도에서 안내가 닿지 않는 빈 곳을 찾는 데 씁니다. type(HEAT·COLD) 로 거릅니다")
@@ -60,7 +62,7 @@ public class ShelterController {
     }
 
     @Operation(summary = "비고 전체 다시 읽기 (ADMIN)", description = "이미 들어온 쉼터의 비고를 다시 읽어 '특보 시 연장' 시각을 맞춥니다. 규칙으로 읽히는 문장은 전부, 못 읽는 문장은 LLM② 를 10번까지만 부릅니다 (같은 문장은 한 번만). 매일 수집 뒤에도 자동으로 돕니다")
-    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { checked, byRule, byLlm, waiting, llmCalls, held }")})
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { checked, byRule, byLlm, waiting, llmCalls, held, closedDays }")})
     @PostMapping("/schedule/refresh")
     public ResponseEntity<?> refreshSchedules() {
         return ResponseUtil.SUCCESS(remarkRefreshService.refresh(10));

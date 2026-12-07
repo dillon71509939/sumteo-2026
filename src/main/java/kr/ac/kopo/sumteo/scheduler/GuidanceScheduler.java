@@ -98,7 +98,7 @@ public class GuidanceScheduler {
         // 수집 뒤: 전에 못 읽은 비고를 조금씩 다시 읽는다 (LLM② 는 하루 remark-retry-limit 번까지만)
         try {
             RefreshScheduleResponseDto r = remarkRefreshService.refresh(remarkRetryLimit);
-            log.info("[비고 다시 읽기] 대상 {}곳 — 규칙 {} · LLM {} · 시각 못 읽음 {} · 휴관·미운영으로 내림 {} (LLM 호출 {}번)", r.checked(), r.byRule(), r.byLlm(), r.waiting(), r.held(), r.llmCalls());
+            log.info("[비고 다시 읽기] 대상 {}곳 — 규칙 {} · LLM {} · 시각 못 읽음 {} · 통째로 쉼 {} · 쉬는 요일 표시 {} (LLM 호출 {}번)", r.checked(), r.byRule(), r.byLlm(), r.waiting(), r.held(), r.closedDays(), r.llmCalls());
         } catch (RuntimeException e) {
             log.warn("[비고 다시 읽기 건너뜀] {}", e.getMessage());
         }

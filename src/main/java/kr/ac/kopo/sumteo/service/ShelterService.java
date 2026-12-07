@@ -46,18 +46,28 @@ public class ShelterService {
 
     /** 24. 쉼터 목록 (앞에서 300곳). 조건은 없으면 무시. sort: region · hours · capacity · 그 밖은 최근 등록순 */
     /** page 를 주면 한 쪽에 100곳씩 그 쪽을(1부터), 안 주면 전처럼 앞에서 300곳을 돌려준다 */
-    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort, Integer page) {
+    /** closure = true 면 비고에 휴관·미운영이 적혀 운영시간을 달리 보는 곳만, 그리고 줄마다 그 내용(closureNote)을 붙인다 */
+    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort, Integer page, boolean closure) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
         PageRequest pageRequest = page == null ? PageRequest.of(0, 300) : PageRequest.of(Math.max(page, 1) - 1, PAGE_SIZE);
-        return shelterRepository.findAllShelter(regionId, shelterType, q, sort == null ? "recent" : sort, pageRequest).stream()
-                .map(FindAllShelterResponseDto::new)
+        return shelterRepository.findAllShelter(regionId, shelterType, q, sort == null ? "recent" : sort, closure, pageRequest).stream()
+                .map(shelter -> new FindAllShelterResponseDto(shelter, closure ? closureNoteOf(shelter.getShelterId()) : null))
                 .toList();
     }
 
+    /** 그 쉼터의 시간표 근거에 붙어 있는 휴관·미운영 표시: "통째로 쉼(확인 필요)" 또는 "쉬는 날 월" */
+    private String closureNoteOf(Long shelterId) {
+        return shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrue(shelterId).stream()
+                .map(row -> row.getEvidenceText() == null ? "" : row.getEvidenceText())
+                .filter(text -> text.startsWith(ShelterScheduleService.CLOSURE_NOTE) || text.startsWith("[쉬는 날 "))
+                .map(text -> text.startsWith("[쉬는 날 ") ? text.substring(1, text.indexOf(']')) : "통째로 쉼 (확인 필요)")
+                .findFirst().orElse(null);
+    }
+
     /** 목록과 같은 조건에 맞는 쉼터 수와 한 쪽의 크기 */
-    public CountShelterResponseDto countShelter(Long regionId, ShelterType shelterType, String keyword) {
+    public CountShelterResponseDto countShelter(Long regionId, ShelterType shelterType, String keyword, boolean closure) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
-        return new CountShelterResponseDto(shelterRepository.countShelter(regionId, shelterType, q), PAGE_SIZE);
+        return new CountShelterResponseDto(shelterRepository.countShelter(regionId, shelterType, q, closure), PAGE_SIZE);
     }
 
     /** 관리자 지도: 쓰고 있는 쉼터의 위치 전부 + 추천 반경. 지도에서 안내가 닿지 않는 빈 곳을 찾는 데 쓴다 */
@@ -103,7 +113,7 @@ public class ShelterService {
     }
 
     /** 비고 다시 읽기의 쉼터 한 곳 결과 */
-    public enum Refreshed { NO_REMARK, SAME, HELD, BY_RULE, BY_LLM, WAITING }
+    public enum Refreshed { NO_REMARK, SAME, HELD, CLOSED_DAYS, BY_RULE, BY_LLM, WAITING }
 
     /**
      * 쉼터 한 곳의 비고를 다시 읽어 연장 시각을 맞춘다 (RemarkRefreshService 가 쉼터마다 부른다).
@@ -117,8 +127,13 @@ public class ShelterService {
             return Refreshed.NO_REMARK;
         }
         String remark = remarkOf(shelter.getCurrentSourceRecord().getRawPayload());
-        if (ShelterScheduleService.saysClosed(remark)) {   // 휴관·미운영이 적힌 곳은 연장 시각을 볼 것 없이 바로 추천에서 내린다
-            return shelterScheduleService.holdForClosure(shelter) ? Refreshed.HELD : Refreshed.SAME;
+        ShelterScheduleService.Closure closure = ShelterScheduleService.closureOf(remark);
+        if (closure != null) {   // 휴관·미운영이 적힌 곳: 통째로 쉬면 바로 추천에서 내리고, 쉬는 요일만 적혀 있으면 그 날만 닫힌 것으로 본다
+            return switch (shelterScheduleService.holdForClosure(shelter, closure)) {
+                case WHOLE -> Refreshed.HELD;
+                case DAYS -> Refreshed.CLOSED_DAYS;
+                case NOTHING -> Refreshed.SAME;
+            };
         }
         if (remark == null || !ShelterScheduleService.looksLikeExtension(remark)) {
             return Refreshed.NO_REMARK;

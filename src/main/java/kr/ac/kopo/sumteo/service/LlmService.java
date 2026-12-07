@@ -78,6 +78,9 @@ public class LlmService {
     public static class Quota {
         private int left;
         private int skipped;
+        private int calls;
+        private long lastCallAt;
+        private final long gapMs;
         private final Map<String, Exec> answers = new HashMap<>();
         private Map<String, Learned> learned;   // 전에 LLM② 가 읽어 시간표에 넣어 둔 답 (처음 필요할 때 한 번 읽는다)
         private Set<String> hopeless;           // 전에 물어봤지만 읽지 못한 문장 — 다시 묻지 않는다
@@ -115,16 +118,40 @@ public class LlmService {
         }
 
         public Quota(int limit) {
-            this.left = limit;
+            this(limit, 0);
         }
 
+        /** @param gapMs LLM② 호출 사이에 두는 간격(밀리초). 0 이면 두지 않는다 */
+        public Quota(int limit, long gapMs) {
+            this.left = limit;
+            this.gapMs = gapMs;
+        }
+
+        /**
+         * 한 번 부를 차례를 얻는다. LLM 은 "1분에 몇 번"까지만 받는다(12/7 새벽 429 의 원인) —
+         * 그래서 앞 호출과 gapMs 만큼 사이를 두고 부른다. 수첩 덕분에 실제로 부르는 문장은 몇 개뿐이라 오래 걸리지 않는다.
+         */
         public boolean take() {
             if (left > 0) {
                 left--;
+                long wait = lastCallAt + gapMs - System.currentTimeMillis();
+                if (calls > 0 && wait > 0) {
+                    try {
+                        Thread.sleep(wait);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                lastCallAt = System.currentTimeMillis();
+                calls++;
                 return true;
             }
             skipped++;
             return false;
+        }
+
+        public int getCalls() {
+            return calls;
         }
 
         public int getSkipped() {

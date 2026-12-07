@@ -179,10 +179,11 @@ public class SumteoCheck {
         String csv2 = "시설명,주소,위도,경도,평일운영시간,비고\\n"
                 + "띄어쓴 시간 " + TAG + ",인천광역시 부평구 부평대로 2,37.5071,126.7211,9시 30분 ~ 오후 6시,평소 18시까지 운영하며 폭염특보 시 21시까지 연장\\n"
                 + "종일 운영 " + TAG + ",인천광역시 부평구 부평대로 3,37.5072,126.7212,00:00~24:00,\\n"
-                + "휴관 적힌 곳 " + TAG + ",인천광역시 부평구 부평대로 4,37.5074,126.7214,9시~18시,*월요일 휴관으로 월요일은 쉼터 미운영\\n"
+                + "휴관 적힌 곳 " + TAG + ",인천광역시 부평구 부평대로 4,37.5074,126.7214,9시~18시,마을사업 시행에 따라 미운영\\n"
+                + "월요일 쉬는 곳 " + TAG + ",인천광역시 부평구 부평대로 5,37.5075,126.7215,9시~18시,*월요일 휴관으로 월요일은 쉼터 미운영\\n"
                 + "군구 없는 주소 " + TAG + ",인천광역시 어딘가로 1,37.5073,126.7213,9시~18시,\\n";
         Res imported2 = call("POST", "/sources/import", adminToken, "{\"sourceName\":\"" + source + "\",\"datasetCode\":\"CHECK2\",\"shelterType\":\"HEAT\",\"csv\":\"" + csv2 + "\"}");
-        expect(imported2, 200, "\"ok\":2", "운영시간을 다르게 적은 2줄도 정상으로 읽음");
+        expect(imported2, 200, "\"ok\":3", "운영시간을 다르게 적은 2줄 + 쉬는 요일이 적힌 1줄을 정상으로 읽음 (통째로 미운영인 줄은 확인필요)");
         expect(call("GET", "/sources/records?status=REJECTED&batchId=" + text(imported2, "batchId").orElse(""), adminToken, null), 200,
                 "\"rejectField\":\"sigungu\"", "인천인데 군·구 이름이 없는 주소 → E40, 사유 칸 = sigungu");
         Res spaced = call("GET", "/shelters/" + number(call("GET", "/shelters?q=" + java.net.URLEncoder.encode("띄어쓴 시간 " + TAG, StandardCharsets.UTF_8), g1Token, null), "shelterId").orElse(-1L), g1Token, null);
@@ -194,6 +195,11 @@ public class SumteoCheck {
         Res closure = call("GET", "/shelters/" + number(call("GET", "/shelters?q=" + java.net.URLEncoder.encode("휴관 적힌 곳 " + TAG, StandardCharsets.UTF_8), g1Token, null), "shelterId").orElse(-1L), g1Token, null);
         expect(closure, 200, "\"validationStatus\":\"REVIEW\"", "비고에 휴관·미운영이 적힌 쉼터 → 시간표를 읽었어도 '확인 필요' (바로 추천에서 빠짐)");
         check(closure.body().contains("비고에 휴관·미운영") && !closure.body().contains("\"validationStatus\":\"OK\""), "근거에 이유를 적고, 쓸 수 있는 시간표 줄은 남기지 않음");
+        Res monday = call("GET", "/shelters/" + number(call("GET", "/shelters?q=" + java.net.URLEncoder.encode("월요일 쉬는 곳 " + TAG, StandardCharsets.UTF_8), g1Token, null), "shelterId").orElse(-1L), g1Token, null);
+        check(monday.body().contains("[쉬는 날 월]") && monday.body().contains("\"validationStatus\":\"OK\""), "'월요일 휴관' → 시간표는 그대로 쓰고 쉬는 날만 표시 (월요일에만 닫힌 것으로 봄)");
+        Res closureList = call("GET", "/shelters?closure=true&q=" + java.net.URLEncoder.encode(TAG, StandardCharsets.UTF_8), adminToken, null);
+        check(closureList.body().contains("\"closureNote\":\"쉬는 날 월\"") && closureList.body().contains("통째로 쉼") && !closureList.body().contains("종일 운영"), "쉼터 목록을 '휴관·미운영 적힌 곳만'으로 거르고, 줄마다 내용을 붙임");
+        expect(call("GET", "/shelters/count?closure=true&q=" + java.net.URLEncoder.encode(TAG, StandardCharsets.UTF_8), adminToken, null), 200, "\"total\":2", "거른 목록의 개수 = 2곳");
 
         String map = "{\"sourceName\":\"" + source + "\",\"datasetCode\":\"CHECK\",\"rawHeader\":\"담당자메모\",\"mappedField\":\"%s\"}";
         expect(call("POST", "/sources/header-map", adminToken, map.formatted("ignore")), 200, "\"mapped\":true", "열 이름을 관리자가 직접 연결");

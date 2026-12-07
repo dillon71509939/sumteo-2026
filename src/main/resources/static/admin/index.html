@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207l">
+<link rel="stylesheet" href="/common.css?v=1207m">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207l"></script>
-<script src="/common.js?v=1207l"></script>
+<script src="/config.js?v=1207m"></script>
+<script src="/common.js?v=1207m"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -359,12 +359,12 @@ async function showData(initialStatus = '') {
       ? `${x.at.replace('T', ' ').slice(5, 16)} ${x.automatic ? '자동' : '받기 버튼'} — 인천 ${x.fetched}건 · 정상 ${x.ok} · 확인필요 ${x.review} · 격리 ${x.rejected} · 변동 없음 ${x.unchanged}`
       : storedAt ? `${storedAt.replace('T', ' ').slice(5, 16)} 에 새 원문이 마지막으로 들어왔습니다 (서버를 다시 켜서 건수 요약은 없습니다)`
       : '아직 받은 적이 없습니다');
-    const refreshNote = el('span', { class: 'small muted' }, '수집 때 못 읽은 "특보 시 연장" 비고를 다시 읽고, 비고에 휴관·미운영이 적힌 쉼터는 바로 추천에서 내립니다. 매일 수집 뒤에도 자동으로 돕니다.');
+    const refreshNote = el('span', { class: 'small muted' }, '수집 때 못 읽은 "특보 시 연장" 비고를 다시 읽고, 비고에 휴관·미운영이 적힌 쉼터는 쉬는 요일만 닫거나(요일을 읽었을 때) 바로 추천에서 내립니다. 매일 수집 뒤에도 자동으로 돕니다. 대상은 쉼터 탭의 "휴관·미운영 적힌 곳만"으로 볼 수 있습니다.');
     autoPanel.replaceChildren(el('h2', {}, '쉼터 자동 수집'), el('p', {}, when + '. 바로 받으려면 아래 "받기" 버튼을 누르세요.'),
       el('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, last('무더위쉼터 마지막 수집', f.heat, f.heatStoredAt), last('한파쉼터 마지막 수집', f.cold, f.coldStoredAt)),
       el('div', { class: 'row' }, el('button', { class: 'btn small', onclick: ev => run(ev.target, async () => {
         const r = await api('POST', '/shelters/schedule/refresh');
-        refreshNote.textContent = `살펴본 쉼터 ${r.checked}곳 — 규칙으로 고침 ${r.byRule} · AI(LLM②)로 채움 ${r.byLlm} · 시각이 안 적혀 있거나 못 읽음 ${r.waiting} · 휴관·미운영이라 바로 추천에서 내림 ${r.held} (이번에 AI 를 부른 횟수 ${r.llmCalls}번. 같은 문장은 한 번만 묻습니다)`;
+        refreshNote.textContent = `살펴본 쉼터 ${r.checked}곳 — 규칙으로 고침 ${r.byRule} · AI(LLM②)로 채움 ${r.byLlm} · 시각이 안 적혀 있거나 못 읽음 ${r.waiting} · 쉬는 요일을 읽어 그 날만 닫음 ${r.closedDays} · 어느 날인지 몰라 바로 추천에서 내림 ${r.held} (이번에 AI 를 부른 횟수 ${r.llmCalls}번. 같은 문장은 한 번만 묻습니다)`;
       }) }, '비고 다시 읽기'), refreshNote));
   };
   const recordPanel = section('원문 기록', el('div', { class: 'stack' }, el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel), recordCount, recordPagerTop, records, recordPager));
@@ -411,6 +411,7 @@ async function showShelters() {
   const sort = el('select', {}, [['recent', '최근 등록순'], ['region', '지역순'], ['hours', '운영시간 확인된 곳 먼저'], ['capacity', '수용 인원 많은 순']]
     .map(([v, t]) => el('option', { value: v }, t)));
   const q = el('input', { placeholder: '이름·주소 검색', type: 'search' });
+  const closureOnly = el('input', { type: 'checkbox' });   // 비고에 휴관·미운영이 적힌 곳만
   const list = el('div', {});
   const mapBox = el('div', { class: 'stack' });
   let mode = 'list';
@@ -419,31 +420,36 @@ async function showShelters() {
     tabs.forEach(b => b.classList.toggle('ghost', b.dataset.mode !== mode));
     listCard.classList.toggle('hidden', mode !== 'list');
     mapBox.classList.toggle('hidden', mode !== 'map');
-    [region, sort, q].forEach(c => c.closest('label').classList.toggle('hidden', mode !== 'list'));
+    [region, sort, q, closureOnly].forEach(c => c.closest('label').classList.toggle('hidden', mode !== 'list'));
     if (mode === 'map') return drawShelterCoverage(mapBox, type.value);
     const p = new URLSearchParams();
     if (type.value) p.set('type', type.value);
     if (region.value) p.set('regionId', region.value);
     if (q.value.trim()) p.set('q', q.value.trim());
+    if (closureOnly.checked) p.set('closure', 'true');
     const count = await api('GET', '/shelters/count?' + p);   // 조건에 맞는 전체 수 → 쪽 넘김
     p.set('sort', sort.value);
     p.set('page', page);
     const rows = await api('GET', '/shelters?' + p);
     clear(list).append(
       pager(page, count.size, count.total, '곳', load),
-      table(['#', '쉼터', '지역', '종류', '이용', '운영시간', '수용', '주소'],
+      closureOnly.checked ? el('p', { class: 'small muted' }, '비고에 휴관·미운영이 적힌 쉼터입니다. "쉬는 날 월"은 그 요일에만 닫힌 것으로 보고, "통째로 쉼"은 어느 날인지 알 수 없어 바로 추천에서 뺀 곳입니다(조건부 안내로만 남음). 줄을 누르면 원문 비고를 볼 수 있습니다.') : '',
+      table(['#', '쉼터', '지역', '종류', '이용', '운영시간', ...(closureOnly.checked ? ['휴관·미운영'] : []), '수용', '주소'],
       rows.map(s => ({ onclick: () => showShelterDialog(s.shelterId), cells: [s.shelterId, s.shelterName, s.regionName, label('shelterType', s.shelterType),
         badge(label('eligibility', s.eligibilityCode), s.eligibilityCode === 'OPEN' ? 'good' : s.eligibilityCode === 'MEMBER_ONLY' ? 'bad' : 'warn'),
-        badge(label('hoursStatus', s.hoursStatus), s.hoursStatus === 'UNKNOWN' ? 'warn' : 'good'), s.capacity ?? '-', s.address || '-'] })), '쉼터가 없습니다.'),
+        badge(label('hoursStatus', s.hoursStatus), s.hoursStatus === 'UNKNOWN' ? 'warn' : 'good'),
+        ...(closureOnly.checked ? [badge(s.closureNote || '-', (s.closureNote || '').startsWith('쉬는 날') ? 'info' : 'warn')] : []),
+        s.capacity ?? '-', s.address || '-'] })), '쉼터가 없습니다.'),
       count.total > count.size ? pager(page, count.size, count.total, '곳', load) : '');
   };
-  [type, region, sort].forEach(c => c.addEventListener('change', () => load()));   // 조건이 바뀌면 1쪽부터
+  [type, region, sort, closureOnly].forEach(c => c.addEventListener('change', () => load()));   // 조건이 바뀌면 1쪽부터
   q.addEventListener('keydown', ev => { if (ev.key === 'Enter') load(); });
   const listCard = el('section', { class: 'card' }, list);
   view.append(el('h1', {}, '쉼터'),
     el('div', { class: 'row' }, el('div', { class: 'row', role: 'group', 'aria-label': '보기 방식' }, tabs),
       el('label', { class: 'field' }, '종류', type), el('label', { class: 'field' }, '지역', region),
-      el('label', { class: 'field' }, '정렬', sort), el('label', { class: 'field grow' }, '검색 (Enter)', q)),
+      el('label', { class: 'field' }, '정렬', sort), el('label', { class: 'field grow' }, '검색 (Enter)', q),
+      el('label', { class: 'row small', style: 'gap:6px;align-self:end;padding-bottom:10px' }, closureOnly, '휴관·미운영 적힌 곳만')),
     listCard, mapBox);
   await load();
 }

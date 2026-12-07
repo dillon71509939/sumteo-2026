@@ -84,6 +84,7 @@ sumteo:
     model: ${LLM_MODEL:gpt-4o-mini}
     timeout-sec: 8                # 기획안 6-2: 8초, 재시도 없음
     remark-limit: 200             # 수집 한 번에 LLM② 를 부르는 상한. 넘는 줄은 미상으로 두고 결과에 건수를 적는다
+    remark-gap-ms: 4500           # LLM② 호출 사이 간격. LLM 의 "1분에 몇 번" 한도를 넘지 않게 (4.5초 = 1분에 13번쯤)
     remark-retry-limit: 30        # 매일 수집 뒤, 전에 못 읽은 비고를 LLM② 로 다시 읽는 상한 (같은 문장은 한 번만 묻는다)
 
   kakao:

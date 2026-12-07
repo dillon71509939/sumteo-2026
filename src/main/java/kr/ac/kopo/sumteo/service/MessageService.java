@@ -146,7 +146,7 @@ public class MessageService {
         return s.walkMinutes() == null ? "약 " + s.distanceM() + "m" : "걸어서 약 " + s.walkMinutes() + "분(길 따라 " + s.distanceM() + "m)";
     }
 
-    private static String template(Facts facts, RecipientType audience, NotificationType type, String risk, String link) {
+    private String template(Facts facts, RecipientType audience, NotificationType type, String risk, String link) {
         RiskType riskType = facts.riskType();
         boolean shelterMode = facts.mode() == GuidanceMode.SHELTER;
         List<RecommendationService.Selected> selected = facts.selected();

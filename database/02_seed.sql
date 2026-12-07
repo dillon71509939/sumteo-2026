@@ -4,7 +4,7 @@ USE sumteo;
 SET NAMES utf8mb4;   -- 한글이 깨지지 않게 (Docker 로 자동 실행될 때도)
 
 -- ===== #04 region: 인천광역시 1행 + 군·구 11행 (2026년 7월 개편 기준 2군 9구) =====
--- region_code: 행정표준코드. 제물포구·영종구·검단구는 개편 후 코드 확정 시 교체 (임시값).
+-- region_code: 시군구 코드 (2026년 7월 개편 뒤 기준. 제물포구 28125 · 영종구 28155 · 서해구 28275 · 검단구 28290 — 이슈 #4, 국가법령정보센터 시군구 코드표).
 -- kma_area_code: 기상청 특보구역. 특보 폴링은 코드 또는 region_name 이 특보 문장에 포함되면 매칭한다 → 코드는 특보구역 표로 확인 후 채운다.
 -- air_station_id: 에어코리아 측정소명(군·구 대표 1곳). 측정소 목록(15073861 getMsrstnList)으로 확인 후 교체 가능.
 INSERT INTO region (region_id, parent_region_id, region_code, region_name, kma_area_code, air_station_id) VALUES
@@ -14,10 +14,10 @@ INSERT INTO region (region_id, parent_region_id, region_code, region_name, kma_a
  (4, 1,    '28200',    '남동구',     NULL, '구월동'),
  (5, 1,    '28237',    '부평구',     NULL, '부평'),
  (6, 1,    '28245',    '계양구',     NULL, '계산'),
- (7, 1,    '28260',    '서해구',     NULL, '연희'),
- (8, 1,    'IC-JMP',   '제물포구',   NULL, '송림'),
- (9, 1,    'IC-YJ',    '영종구',     NULL, '운서'),
- (10, 1,   'IC-GD',    '검단구',     NULL, '검단'),
+ (7, 1,    '28275',    '서해구',     NULL, '연희'),
+ (8, 1,    '28125',    '제물포구',   NULL, '송림'),
+ (9, 1,    '28155',    '영종구',     NULL, '운서'),
+ (10, 1,   '28290',    '검단구',     NULL, '검단'),
  (11, 1,   '28710',    '강화군',     'L1090200', '강화'),
  (12, 1,   '28720',    '옹진군',     'L1090300', '영흥');
 

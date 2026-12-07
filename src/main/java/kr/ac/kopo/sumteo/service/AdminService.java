@@ -57,7 +57,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 
-/** 관리자 콘솔: 요약 지표(F13) · LLM 기록 검토(#16) (API 명세서 44~46번) */
+/** 관리자 콘솔: 요약 지표(F13) · LLM 기록 검토(#16) (API 명세서 44~46번) · 사용자 목록 · 수정 · 삭제 (제출 뒤 추가) */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)

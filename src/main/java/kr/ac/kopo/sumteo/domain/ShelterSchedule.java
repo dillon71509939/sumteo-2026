@@ -14,7 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
-/** #08 shelter_schedule 한 행 = 쉼터의 요일별 운영시간 한 줄, 또는 특보 시 연장 한 줄 */
+/** #08 shelter_schedule 한 행 = 쉼터의 요일별 운영시간 한 줄, 또는 특보 시 연장 마감 한 줄(요일마다 따로) */
 @Entity
 @Table(name = "shelter_schedule")
 @Getter

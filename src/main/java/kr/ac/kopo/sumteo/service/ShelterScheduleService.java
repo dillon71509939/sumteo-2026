@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
  * 쉼터 운영시간표(#08)를 다루는 한 곳.
  *   읽기  hours()            "그 날 그 쉼터가 몇 시부터 몇 시까지 여는가" — 추천·지도·안내문이 모두 이 값을 쓴다
  *   쓰기  replaceSchedules() 새 원문을 받았을 때 시간표를 통째로 바꾼다 (규칙 10)
- *         readExtension()    비고에서 "특보 시 연장" 시각 읽기 (F4: 규칙 먼저 → 못 읽으면 LLM②)
+ *         readExtension()    비고에서 "특보 시 연장" 시각 읽기 (F4: 규칙 readByRule 먼저 → 못 읽으면 LLM② readByLlm). 요일마다 다를 수 있다
+ *         closureOf()        비고의 휴관·미운영 읽기: 쉬는 요일을 읽었으면 그 날만 닫힌 것으로, 못 읽었으면 시간표를 "확인 필요"로
+ *         holdForClosure()   이미 들어와 있는 쉼터에 위 결과를 반영 (비고 다시 읽기)
  */
 @Service
 @RequiredArgsConstructor

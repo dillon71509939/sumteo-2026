@@ -27,7 +27,7 @@ public class AdminController {
     private final AdminService adminService;
     private final CareLinkService careLinkService;
 
-    @Operation(summary = "사용자 목록", description = "관리자가 아이디·이름과 역할로 검색합니다. 페이지는 0부터 시작하며 20명씩 표시합니다.")
+    @Operation(summary = "사용자 목록", description = "관리자가 아이디·이름·전화번호와 역할로 검색합니다. 전화번호는 가운데를 가려서 돌려줍니다. 페이지는 0부터 시작하며 20명씩 표시합니다.")
     @GetMapping("/users")
     public ResponseEntity<?> findUsers(@RequestParam(defaultValue = "") String q,
                                        @RequestParam(required = false) Role role,

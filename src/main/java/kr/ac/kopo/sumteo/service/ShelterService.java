@@ -27,7 +27,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 
-/** 쉼터 조회 · 비고 해석 (API 명세서 23~25번) */
+/** 쉼터 조회 · 비고 해석 (API 명세서 23~25번) · 쉼터 한 곳의 비고 다시 읽기(refreshExtension) */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)

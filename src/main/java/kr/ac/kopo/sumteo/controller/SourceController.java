@@ -36,7 +36,7 @@ public class SourceController {
         return ResponseUtil.SUCCESS(sourceImportService.importCsv(request));
     }
 
-    @Operation(summary = "공공데이터포털에서 수집 (ADMIN)", description = "dataset: heat(무더위쉼터 15013199) · cold(한파쉼터 15139703). 인증키가 설정돼 있어야 합니다.")
+    @Operation(summary = "공공 API 에서 쉼터 수집 (ADMIN)", description = "재난안전데이터공유플랫폼에서 받아 인천 것만 씁니다. dataset: heat(무더위쉼터 DSSP-IF-10942) · cold(한파쉼터 DSSP-IF-10804). 인증키가 설정돼 있어야 합니다. 매일 04:30 에도 자동으로 돕니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { fetched, summary }"),
             @ApiResponse(responseCode = "503", description = "PUBLIC_DATA_UNAVAILABLE (인증키 없음 · 호출 실패)")

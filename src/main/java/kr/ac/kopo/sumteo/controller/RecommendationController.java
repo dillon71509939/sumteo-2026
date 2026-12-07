@@ -37,7 +37,7 @@ public class RecommendationController {
         return ResponseUtil.SUCCESS(recommendationService.findCoverage(loginUser, elderId));
     }
 
-    @Operation(summary = "쉼터 추천 미리보기", description = "지금 시각 기준으로 추천을 돌려 봅니다. 좌표를 비우면 등록된 집 위치를 씁니다.")
+    @Operation(summary = "쉼터 추천 미리보기", description = "지금 시각 기준으로 추천을 돌려 봅니다. 좌표를 비우면 등록된 집 위치를 씁니다. 바로 추천할 곳이 없으면 조건부 후보(conditional=true)를 돌려줍니다. 후보마다 실제 길 기준 도보 시간(walkMinutes)이 붙습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { runId, resultCode, candidates: [ … ] }"),
             @ApiResponse(responseCode = "400", description = "NO_REGISTERED_LOCATION · NO_SHELTER_FOR_RISK_TYPE · INVALID_COORDINATE"),
@@ -52,7 +52,7 @@ public class RecommendationController {
         return ResponseUtil.SUCCESS(response);
     }
 
-    @Operation(summary = "추천 결과 조회", description = "추천 1회의 후보 전부 — 추천된 곳과, 빠진 곳의 이유")
+    @Operation(summary = "추천 결과 조회", description = "추천 1회의 후보 전부. 추천된 곳과, 빠진 곳의 이유")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: 추천 기록 + candidates"),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN_ACCESS"),

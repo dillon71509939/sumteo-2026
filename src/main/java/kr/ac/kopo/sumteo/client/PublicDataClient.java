@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
  * 표준 이름으로 바꾸는 것은 수집 서비스(F2)가 한다.
  * 인증키(sumteo.public-data.service-key)가 비어 있으면 꺼진 상태다.
  * 받지 못했거나 포털이 오류를 돌려주면 SourceException(PUBLIC_DATA_UNAVAILABLE)을 던진다 — "0건 받음"으로 조용히 넘어가지 않는다.
- * ※ 인증키가 없어 실제 응답으로 확인하지 못했다. 키를 받으면 응답 항목 이름을 한 번 확인해야 한다.
+ * 기상특보 · 대기질 · 무더위쉼터 · 한파쉼터는 실제 인증키로 받아 확인했다. 특일(공휴일)은 호출이 실패하는 원인을 찾지 못해,
+ * 실패하면 설정 파일의 공휴일 목록만 쓴다 (HolidayService).
  */
 @Component
 @RequiredArgsConstructor

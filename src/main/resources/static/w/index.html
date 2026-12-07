@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 안내</title>
-<link rel="stylesheet" href="/common.css?v=1207q">
+<link rel="stylesheet" href="/common.css?v=1207r">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <style>
   /* 부모님 화면: 글자와 버튼을 크게 */
@@ -17,15 +17,20 @@
   .shelter .name { font-size: 24px; font-weight: 800; }
   .shelter .until { font-size: 22px; font-weight: 700; color: var(--brand-dark); }
     .until.caution { color: #9a4a00; }   /* 조건부 안내는 '열려 있어요'의 초록이 아니라 주의 색 */
-  .map { height: 340px; }
+  .map { height: 300px; }
+  .shelter.first { border: 2px solid var(--brand); }
+  .shelter.first .name { font-size: 28px; }
+  .shelter.first .until { font-size: 24px; }
+  .btn.go { min-height: 68px; font-size: 23px; }
+  .call { text-align: center; color: var(--muted, #5b6662); padding: 8px 4px 0; }
 </style>
 </head>
 <body>
 <main class="wrap stack" id="view"><p>안내를 불러오는 중이에요…</p></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207q"></script>
-<script src="/common.js?v=1207q"></script>
+<script src="/config.js?v=1207r"></script>
+<script src="/common.js?v=1207r"></script>
 <script>
 /* 부모님이 문자 속 링크를 눌렀을 때 보는 화면 (F11). 로그인이 없다 — 주소의 토큰이 신분증이다.
  *   ① GET  /w/{token}/map       특보·문자 본문·추천 쉼터를 받아 그린다 (집 위치 기준)
@@ -67,27 +72,29 @@ function draw() {
     return;
   }
 
-  // 위치 확인 (F11): 버튼을 눌러야만 브라우저가 위치를 묻는다
+  // 위치 확인 (F11): 버튼을 눌러야만 브라우저가 위치를 묻는다.
+  //   집 위치가 없으면 이 카드가 맨 위(할 수 있는 일이 이것뿐), 있으면 쉼터 아래 — 링크를 열자마자 "어디로 가면 되는지"가 먼저 보여야 한다
   const noHome = basis === 'home' && center === null;   // 보호자가 집 위치를 등록하지 않은 경우
-  view.append(el('section', { class: 'card stack' },
-    el('h2', {}, basis === 'here' ? '지금 계신 곳 근처 쉼터예요' : noHome ? '가까운 쉼터를 찾아 드릴게요' : '집 근처 쉼터를 보여 드리고 있어요'),
-    basis === 'home' && !noHome ? el('p', { class: 'muted' }, '지금 계신 곳이 아니라 등록된 집 위치 기준이에요.') : null,
+  const locationCard = el('section', { class: 'card stack' },
+    el('h2', {}, basis === 'here' ? '지금 계신 곳 기준으로 찾았어요' : noHome ? '가까운 쉼터를 찾아 드릴게요' : '지금 밖에 계신가요?'),
+    basis === 'home' && !noHome ? el('p', { class: 'muted' }, '위 쉼터는 등록된 집 위치 기준이에요. 밖에 계시면 눌러 주세요.') : null,
     basis === 'home'
-      ? el('button', { class: 'btn block', onclick: ev => findHere(ev.target) }, noHome ? '지금 내 위치로 찾기' : '지금 내 위치로 다시 찾기')
+      ? el('button', { class: 'btn block' + (noHome ? '' : ' ghost'), onclick: ev => findHere(ev.target) }, noHome ? '지금 내 위치로 찾기' : '지금 내 위치로 다시 찾기')
       : el('button', { class: 'btn ghost block', onclick: () => { basis = 'home'; load(); } }, '집 근처로 다시 보기'),
-    basis === 'home' ? el('p', { class: 'muted' }, noHome ? '버튼을 누르고 위치를 허용하시면 지금 계신 곳에서 가까운 곳을 찾아 드려요.' : '밖에 계시면 눌러 주세요. 위치를 허용하시면 지금 계신 곳에서 가까운 곳을 찾아 드려요.') : null));
+    noHome ? el('p', { class: 'muted' }, '버튼을 누르고 위치를 허용하시면 지금 계신 곳에서 가까운 곳을 찾아 드려요.') : null);
+  const callCard = el('p', { class: 'call' }, '가시기 어렵거나 몸이 안 좋으시면 자녀분께 전화하세요.');
 
-  if (noHome) return;   // 아직 찾아본 적이 없다 — "못 찾았다"고 말하지 않는다
+  if (noHome) { view.append(locationCard, callCard); return; }   // 아직 찾아본 적이 없다 — "못 찾았다"고 말하지 않는다
   if (!shelters.length) {
     view.append(el('section', { class: 'card warn stack' }, el('h2', {}, '지금 열려 있는 가까운 쉼터를 찾지 못했어요'),
-      el('p', {}, (data.riskType === 'COLD' ? '따뜻한' : '시원한') + ' 실내에 머무시고, 자녀분께 전화해 보세요.')));
+      el('p', {}, (data.riskType === 'COLD' ? '따뜻한' : '시원한') + ' 실내에 머무시고, 자녀분께 전화해 보세요.')), locationCard);
     return;
   }
 
   // 조건부 안내: 바로 추천할 곳이 없어 대신 알려 드리는 경우 (서버가 conditional = true 로 준다)
   //   memberOnly = false → 누구나 이용하지만 여는 시간을 모르는 곳 / true → 회원제 경로당
   const conditional = shelters[0].conditional, memberOnly = shelters[0].memberOnly;
-  const cards = shelters.map((s, i) => el('section', { class: 'card shelter stack', id: 'shelter-' + i },
+  const cards = shelters.map((s, i) => el('section', { class: 'card shelter stack' + (i === 0 ? ' first' : ''), id: 'shelter-' + i },
     el('div', { class: 'row' }, el('span', { class: 'rank' }, s.rankNo), el('span', { class: 'name grow' }, s.shelterName)),
     s.conditional
       ? el('p', { class: 'until caution' }, !s.memberOnly ? '지금 열려 있는지는 확인되지 않았어요'
@@ -95,14 +102,21 @@ function draw() {
       : el('p', { class: 'until' }, s.closesAt ? '오늘 ' + hm(s.closesAt) + '까지 열어요' : '열려 있어요'),
     el('p', {}, walkText(s)),
     s.address ? el('p', { class: 'muted' }, s.address) : null,
-    el('div', { class: 'row' }, routeButton(s),
-      s.address ? el('button', { class: 'btn ghost', onclick: () => copyAddress(s.address) }, '주소 복사') : null)));
+    i === 0   // 가장 가까운 곳: 길찾기를 화면 너비의 큰 단추로
+      ? el('div', { class: 'stack' }, el('a', { class: 'btn block go', href: routeLink(s), target: '_blank', rel: 'noopener' }, '여기로 가는 길 보기'),
+          s.address ? el('button', { class: 'btn ghost block', onclick: () => copyAddress(s.address) }, '주소 복사') : null)
+      : el('div', { class: 'row' }, routeButton(s),
+          s.address ? el('button', { class: 'btn ghost', onclick: () => copyAddress(s.address) }, '주소 복사') : null)));
   const mapBox = el('div', { class: 'map' });
   if (conditional && memberOnly) view.append(el('section', { class: 'card warn stack' }, el('h2', {}, '누구나 갈 수 있는 쉼터는 가까이에 없어요'),
     el('p', {}, '아래는 가까운 경로당이에요. 회원이 아니면 이용이 어려울 수 있으니, 가시기 전에 자녀분께 전화해 보세요.')));
   else if (conditional) view.append(el('section', { class: 'card warn stack' }, el('h2', {}, '지금 열려 있는 것이 확인된 쉼터는 가까이에 없어요'),
     el('p', {}, '아래 쉼터는 여는 시간이 확인되지 않았어요. 가시기 전에 자녀분께 전화해 보세요.')));
-  view.append(el('h2', {}, memberOnly ? '가까운 경로당 ' + shelters.length + '곳' : '가까운 쉼터 ' + shelters.length + '곳'), ...cards, mapBox);
+  // 순서: 가장 가까운 한 곳(크게) → 지도 → 다른 곳 → 내 위치로 다시 찾기 → 전화 안내
+  view.append(el('h2', {}, basis === 'here' ? '지금 계신 곳에서 가장 가까운 ' + (memberOnly ? '경로당' : '쉼터') : '집에서 가장 가까운 ' + (memberOnly ? '경로당' : '쉼터')),
+    cards[0], mapBox);
+  if (cards.length > 1) view.append(el('h2', {}, '다른 곳 ' + (cards.length - 1) + '곳'), ...cards.slice(1));
+  view.append(locationCard, callCard);
   drawMap(mapBox, center, shelters, i => {
     document.querySelectorAll('.shelter').forEach(c => c.classList.remove('picked'));
     const card = document.getElementById('shelter-' + i);

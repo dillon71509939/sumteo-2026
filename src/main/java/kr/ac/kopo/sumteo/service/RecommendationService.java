@@ -54,7 +54,7 @@ import java.util.List;
  *   5) 지금 닫혀 있음             → EXCLUDED   / CLOSED_AT_WINDOW
  *   6) 이용 조건 미상             → UNVERIFIED / ELIGIBILITY_UNKNOWN
  *   6-2) 실제 길로 걸어서 20분 넘음 → EXCLUDED   / WALK_TOO_FAR (길 시간을 미리 받아 둔 곳만. 못 받았으면 직선거리 판정 그대로)
- *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT.
+ *   7) 통과 → SELECTED (걷는 거리가 짧은 순 1~3위. 길 거리를 못 받은 곳은 직선거리 × 1.3 으로 견준다), 4번째부터 EXCLUDED / OVER_LIMIT.
  *      이미 고른 곳과 같은 장소(30m 안이거나 주소가 같음)는 EXCLUDED / SAME_PLACE — 같은 건물을 두 번 안내하지 않는다
  *   8) 7)이 한 곳도 없을 때만 조건부로 올린다 (가까운 순 1~3위). decision = SELECTED 이지만 reason_codes 가 남는다 = 조건부 안내.
  *      8-1) 4)에서 "운영시간 모름"이 된 곳 가운데 누구나 이용할 수 있는 곳 → reason_codes = HOURS_UNKNOWN.
@@ -199,6 +199,11 @@ public class RecommendationService {
                     .map(walk -> walk.minutes() > maxWalkMinutes).orElse(false);
             return tooLong ? new Evaluation(e.shelter(), e.distanceM(), DecisionCode.EXCLUDED, ReasonCode.WALK_TOO_FAR, null) : e;
         });
+
+        // 순서는 "걷는 거리"가 짧은 순: 길 거리를 받아 둔 곳은 그 값, 못 받은 곳은 직선거리 × 1.3 (화면의 어림과 같은 비율).
+        //   직선으로는 더 가까워도 길이 돌아가는 곳이 1순위가 되지 않게 한다 (실서버: 직선 42m 인 곳이 길로는 325m 였다)
+        evaluations.sort(Comparator.comparingInt((Evaluation e) -> walkRouteService.known(lat, lng, e.shelter().getShelterId())
+                .map(WalkRouteService.Walk::distanceM).orElse((int) Math.round(e.distanceM() * 1.3))));
 
         // ①-2 바로 추천할 곳이 하나도 없으면 조건부로 올린다 (판정 순서 8)
         //   먼저: 누구나 이용 + 운영시간만 모르는 곳 ("열려 있는지 확인되지 않았어요")

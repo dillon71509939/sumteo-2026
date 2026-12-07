@@ -47,6 +47,38 @@ public class WalkRouteService {
 
     private final Map<Long, double[]> starts = Collections.synchronizedMap(lru());      // 추천 번호 → 출발 [위도, 경도]
     private final Map<String, Walk> walks = Collections.synchronizedMap(lru());         // "추천 번호:쉼터 번호" → 결과
+    private final Map<String, Walk> placeWalks = Collections.synchronizedMap(lru());    // "출발 좌표:쉼터 번호" → 결과 (추천을 돌리기 전에 미리 받아 둔 것)
+
+    /** 미리 길을 물어볼 쉼터 한 곳 */
+    public record Target(Long shelterId, double lat, double lng) {
+    }
+
+    private static String placeKey(double lat, double lng, Long shelterId) {
+        return String.format("%.5f,%.5f:%d", lat, lng, shelterId);
+    }
+
+    /**
+     * 추천을 돌리기 "전에" 출발 위치에서 가까운 쉼터들까지의 길을 미리 받아 둔다 (메모리에만).
+     * 추천(RecommendationService.run)은 트랜잭션 안이라 바깥 API 를 부르지 않고, 여기서 받아 둔 값만 본다(known).
+     * 그래서 이 메서드는 트랜잭션 밖(GuidanceFlowService · Controller)에서 부른다. 못 받은 곳은 그냥 비워 둔다.
+     */
+    public void warm(double lat, double lng, List<Target> targets) {
+        if (!kakaoRouteClient.enabled()) {
+            return;
+        }
+        for (Target target : targets) {
+            String key = placeKey(lat, lng, target.shelterId());
+            if (placeWalks.containsKey(key) || !allowOneMore()) {
+                continue;
+            }
+            kakaoRouteClient.walk(lat, lng, target.lat(), target.lng()).ifPresent(route -> placeWalks.put(key, conservative(route)));
+        }
+    }
+
+    /** 미리 받아 둔 길 (없으면 빈 값). 바깥 API 를 부르지 않는다 */
+    public Optional<Walk> known(double lat, double lng, Long shelterId) {
+        return Optional.ofNullable(placeWalks.get(placeKey(lat, lng, shelterId)));
+    }
     private LocalDate countedDay = LocalDate.now();
     private int calledToday = 0;
 
@@ -118,14 +150,20 @@ public class WalkRouteService {
         Walk walk = walks.get(key);
         if (walk == null) {
             double[] start = starts.get(runId);
-            if (start == null || !allowOneMore()) {
+            if (start == null) {
                 return Optional.empty();
             }
-            Optional<KakaoRouteClient.Route> route = kakaoRouteClient.walk(start[0], start[1], shelterLat, shelterLng);
-            if (route.isEmpty()) {
-                return Optional.empty();
+            walk = placeWalks.get(placeKey(start[0], start[1], shelterId));   // 추천 전에 미리 받아 둔 값이 있으면 다시 묻지 않는다
+            if (walk == null) {
+                if (!allowOneMore()) {
+                    return Optional.empty();
+                }
+                Optional<KakaoRouteClient.Route> route = kakaoRouteClient.walk(start[0], start[1], shelterLat, shelterLng);
+                if (route.isEmpty()) {
+                    return Optional.empty();
+                }
+                walk = conservative(route.get());
             }
-            walk = conservative(route.get());
             walks.put(key, walk);
         }
         return Optional.of(walk);

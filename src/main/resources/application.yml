@@ -70,6 +70,7 @@ sumteo:
 
   recommend:
     radius-m: 360                 # 직선거리. 어르신 걸음(분속 48m)으로 8분쯤이고 실제 길은 더 길 수 있다
+    max-walk-minutes: 20          # 직선 반경 안이어도 실제 길로 걸어서 이 시간을 넘으면 추천하지 않는다 (카카오 길 시간을 받았을 때만)
   guidance:
     escalate-minutes: ${SUMTEO_GUIDANCE_ESCALATE_MINUTES:30}   # 미열람 2차 알림까지. 시연 때는 1
     link-hours: 24                # 문자 링크 유효 시간

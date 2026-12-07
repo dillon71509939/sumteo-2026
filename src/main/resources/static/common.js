@@ -141,7 +141,7 @@ const LABEL = {
   closeReason: { LIFTED: '특보 해제', EXPIRED: '시간 만료', MANUAL: '수동 종료', CONSENT_REVOKED: '동의 철회', REGION_CHANGED: '지역 변경' },
   decision: { SELECTED: '추천', EXCLUDED: '제외', UNVERIFIED: '미확인' },
   reason: {
-    TOO_FAR: '멀어요 (직선 360m 밖)', MEMBER_ONLY: '회원만 이용', CLOSED_AT_WINDOW: '지금은 닫혀 있어요',
+    TOO_FAR: '멀어요 (직선 360m 밖)', WALK_TOO_FAR: '길이 멀어요 (걸어서 20분 넘음)', MEMBER_ONLY: '회원만 이용', CLOSED_AT_WINDOW: '지금은 닫혀 있어요',
     HOURS_UNKNOWN: '운영시간을 알 수 없어요', ELIGIBILITY_UNKNOWN: '이용 조건을 알 수 없어요',
     COORDINATE_SUSPECT: '위치가 확인되지 않았어요', OVER_LIMIT: '더 가까운 곳 3곳을 먼저 안내', SAME_PLACE: '먼저 고른 곳과 같은 장소',
   },

@@ -190,4 +190,23 @@ public class ShelterService {
         return shelterRepository.findById(shelterId)
                 .orElseThrow(() -> new ShelterException(ErrorCode.NOT_FOUND_SHELTER));
     }
+
+    /** 실제 자료가 이만큼 들어와 있으면 "공공 API 로 받은 서버"로 본다 (CSV 몇 줄을 올려 본 개발 PC 와 구분하려고) */
+    private static final long REAL_DATA_ENOUGH = 500;
+
+    /**
+     * 시드로 넣은 시연용 샘플 쉼터(남동구 8곳)를 내린다 — 실제 공공 자료가 충분히 들어와 있을 때만.
+     * 샘플은 자동 점검과 처음 켠 PC 를 위한 것인데, 실서버에서는 실제 자료와 섞여 1순위로 추천되고
+     * 같은 건물의 진짜 자료를 "같은 장소"로 밀어냈다. 지우지 않고 active 만 끈다 (지난 추천 기록은 그대로 남는다).
+     * @return 내린 샘플 수
+     */
+    @Transactional
+    public int retireSamples() {
+        if (shelterRepository.countActiveReal() < REAL_DATA_ENOUGH) {
+            return 0;
+        }
+        List<Shelter> samples = shelterRepository.findActiveSamples();
+        samples.forEach(Shelter::deactivate);
+        return samples.size();
+    }
 }

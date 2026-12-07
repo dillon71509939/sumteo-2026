@@ -5,11 +5,15 @@ import kr.ac.kopo.sumteo.service.GuidanceFlowService;
 import kr.ac.kopo.sumteo.service.RiskPollService;
 import kr.ac.kopo.sumteo.dto.source.FetchSourceResponseDto;
 import kr.ac.kopo.sumteo.dto.shelter.RefreshScheduleResponseDto;
+import kr.ac.kopo.sumteo.service.RegionService;
 import kr.ac.kopo.sumteo.service.RemarkRefreshService;
+import kr.ac.kopo.sumteo.service.ShelterService;
 import kr.ac.kopo.sumteo.service.SourceImportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +38,8 @@ public class GuidanceScheduler {
     private final PublicDataClient publicDataClient;
     private final SourceImportService sourceImportService;
     private final RemarkRefreshService remarkRefreshService;
+    private final ShelterService shelterService;
+    private final RegionService regionService;
 
     @Value("${sumteo.llm.remark-retry-limit}")
     private int remarkRetryLimit;
@@ -42,6 +48,25 @@ public class GuidanceScheduler {
     private int pollMinutes;
 
     private int minutesSinceLastPoll = 0;
+
+    /**
+     * 서버가 켜졌을 때 한 번: 이미 돌고 있는 DB 의 기준 데이터를 지금 코드에 맞춘다 (시드는 DB 를 처음 만들 때만 돌기 때문).
+     *   · 시군구 코드를 2026년 7월 개편 뒤 값으로 (이슈 #4)
+     *   · 실제 공공 자료가 들어와 있으면 시연용 샘플 쉼터를 내린다
+     * 둘 다 이미 맞으면 아무것도 하지 않는다. 실패해도 서버는 그대로 켜진다.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void alignReferenceData() {
+        try {
+            int codes = regionService.alignRegionCodes();
+            int samples = shelterService.retireSamples();
+            if (codes > 0 || samples > 0) {
+                log.info("[기준 데이터 맞춤] 시군구 코드 {}곳 · 내린 샘플 쉼터 {}곳", codes, samples);
+            }
+        } catch (RuntimeException e) {
+            log.error("[기준 데이터 맞춤 실패]", e);
+        }
+    }
 
     /** 서버를 켜고 30초 뒤부터 1분마다 */
     @Scheduled(initialDelay = 30, fixedRate = 60, timeUnit = TimeUnit.SECONDS)
@@ -96,6 +121,7 @@ public class GuidanceScheduler {
                 log.warn("[쉼터 자동 수집 건너뜀] {} — {}", dataset, e.getMessage());
             }
         }
+        shelterService.retireSamples();   // 실제 자료가 들어왔으면 시연용 샘플 쉼터는 내린다
         // 수집 뒤: 전에 못 읽은 비고를 조금씩 다시 읽는다 (LLM② 는 하루 remark-retry-limit 번까지만)
         try {
             RefreshScheduleResponseDto r = remarkRefreshService.refresh(remarkRetryLimit);

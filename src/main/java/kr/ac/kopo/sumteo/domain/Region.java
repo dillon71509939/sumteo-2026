@@ -44,4 +44,9 @@ public class Region {
 
     @Column(name = "air_station_id", length = 30)
     private String airStationId;     // 에어코리아 측정소 이름
+
+    /** 시군구 코드를 바꾼다 (행정구역 개편으로 코드가 새로 정해졌을 때) */
+    public void changeRegionCode(String regionCode) {
+        this.regionCode = regionCode;
+    }
 }

@@ -11,6 +11,7 @@ import kr.ac.kopo.sumteo.dto.web.FindWebMapResponseDto;
 import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationRequestDto;
 import kr.ac.kopo.sumteo.dto.web.UpdateWebLocationResponseDto;
 import kr.ac.kopo.sumteo.error.exception.BaseAppException;
+import kr.ac.kopo.sumteo.service.RecommendationService;
 import kr.ac.kopo.sumteo.service.WalkRouteService;
 import kr.ac.kopo.sumteo.service.WebGuidanceService;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
@@ -34,6 +35,7 @@ public class WebController {
 
     private final WebGuidanceService webGuidanceService;
     private final WalkRouteService walkRouteService;
+    private final RecommendationService recommendationService;
 
     /**
      * 이 메서드만 JSON 이 아니라 화면(HTML)을 돌려준다 — 부모님이 문자의 링크를 눌렀을 때 브라우저가 여는 주소라서.
@@ -78,6 +80,9 @@ public class WebController {
     })
     @PostMapping("/{token}/location")
     public ResponseEntity<?> updateLocation(@PathVariable String token, @Valid @RequestBody UpdateWebLocationRequestDto request) {
+        if (request.lat() != null && request.lng() != null) {   // 추천 전에 길 시간을 미리 받아 둔다 (걸어서 20분 넘는 곳을 빼려고)
+            walkRouteService.warm(request.lat(), request.lng(), recommendationService.near(request.lat(), request.lng(), null));
+        }
         UpdateWebLocationResponseDto response = webGuidanceService.updateLocation(token, request);
         walkRouteService.fill(response.shelters());
         return ResponseUtil.SUCCESS(response);

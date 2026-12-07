@@ -47,6 +47,15 @@ public class RecommendationController {
     @PostMapping
     public ResponseEntity<?> addRecommendation(@AuthenticationPrincipal JwtPrincipal loginUser,
                                                @Valid @RequestBody CreateRecommendationRequestDto request) {
+        // 추천(트랜잭션) 전에 가까운 쉼터들까지의 길 시간을 미리 받아 둔다 → 걸어서 20분 넘는 곳은 추천에서 빠진다
+        try {
+            double[] start = recommendationService.startOf(loginUser, request);
+            if (start != null) {
+                walkRouteService.warm(start[0], start[1], recommendationService.near(start[0], start[1], request.riskType()));
+            }
+        } catch (RuntimeException e) {
+            // 권한 · 없는 부모님 같은 오류는 아래 save() 가 원래대로 응답한다. 길 시간을 못 받아도 추천은 직선거리 판정으로 돈다
+        }
         CreateRecommendationResponseDto response = recommendationService.save(loginUser, request);
         walkRouteService.fill(response.candidates());   // 실제 길 기준 "걸어서 몇 분" — 트랜잭션이 끝난 뒤에 바깥 API 를 부른다
         return ResponseUtil.SUCCESS(response);

@@ -85,6 +85,11 @@ public class Shelter {
         this.active = true;
     }
 
+    /** 추천 · 목록에서 내린다 (시연용 샘플 쉼터를 실제 자료가 들어온 뒤에 내릴 때) */
+    public void deactivate() {
+        this.active = false;
+    }
+
     public void changeHoursStatus(HoursStatus hoursStatus) {
         this.hoursStatus = hoursStatus;
     }

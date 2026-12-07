@@ -8,6 +8,7 @@ import kr.ac.kopo.sumteo.constant.LocationSource;
 import kr.ac.kopo.sumteo.constant.NotificationType;
 import kr.ac.kopo.sumteo.constant.RecipientType;
 import kr.ac.kopo.sumteo.constant.RequestSource;
+import kr.ac.kopo.sumteo.constant.RiskType;
 import kr.ac.kopo.sumteo.constant.SeverityCode;
 import kr.ac.kopo.sumteo.domain.ElderProfile;
 import kr.ac.kopo.sumteo.domain.GuidanceCase;
@@ -179,6 +180,20 @@ public class GuidanceCaseService {
         String token = webLinkTokenUtil.createToken(elder.getElderId(), riskEvent.getRiskEventId(), guidanceCase.getRegionRevision());
         return new Prepared(caseId, guidanceCase.getRiskRevision(), NotificationType.FIRST,
                 facts(guidanceCase, runId, selected, token), recipients);
+    }
+
+    /** 안내 1건의 추천 출발 좌표(등록된 집 위치)와 위험 종류. 쉼터 안내가 아니거나 집 위치가 없으면 null */
+    public record WalkStart(double lat, double lng, RiskType riskType) {
+    }
+
+    @Transactional(readOnly = true)
+    public WalkStart walkStart(Long caseId) {
+        GuidanceCase guidanceCase = guidanceCaseRepository.findById(caseId).orElse(null);
+        if (guidanceCase == null || guidanceCase.getMode() != GuidanceMode.SHELTER || !guidanceCase.getElder().hasLocation()) {
+            return null;
+        }
+        ElderProfile elder = guidanceCase.getElder();
+        return new WalkStart(elder.getRegisteredLat().doubleValue(), elder.getRegisteredLng().doubleValue(), guidanceCase.getRiskEvent().getRiskType());
     }
 
     /** F12 대상: 문자가 접수된 지 기준 시간(설정 escalate-minutes, 기본 30분)이 지났는데 아직 열지 않은 안내 번호들 */

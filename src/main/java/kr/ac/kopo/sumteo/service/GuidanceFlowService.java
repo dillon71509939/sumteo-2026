@@ -41,6 +41,8 @@ public class GuidanceFlowService {
     private final NotificationService notificationService;
     private final MessageService messageService;
     private final MessageSender messageSender;
+    private final WalkRouteService walkRouteService;
+    private final RecommendationService recommendationService;
 
     // =====================================================================================
     // 특보가 들어왔을 때 (관리자 버튼 · 공공 API 조회 둘 다 여기로 모인다)
@@ -95,7 +97,23 @@ public class GuidanceFlowService {
     // =====================================================================================
     /** 1차 안내: 받을 사람 · 쉼터 추천을 준비해서 내보낸다. @return 새로 만든 발송 건수 */
     public int process(Long caseId, RequestSource requestSource) {
+        warmWalks(caseId);
         return deliver(guidanceCaseService.prepareFirst(caseId, requestSource));
+    }
+
+    /**
+     * 추천(트랜잭션) 전에, 집에서 가까운 쉼터들까지의 실제 길 시간을 미리 받아 둔다 — 바깥 API 라서 트랜잭션 밖인 여기서 부른다.
+     * 추천은 받아 둔 값으로 "걸어서 20분 넘는 곳"을 뺀다. 못 받아도 안내는 직선거리 판정으로 그대로 나간다.
+     */
+    private void warmWalks(Long caseId) {
+        try {
+            GuidanceCaseService.WalkStart start = guidanceCaseService.walkStart(caseId);
+            if (start != null) {
+                walkRouteService.warm(start.lat(), start.lng(), recommendationService.near(start.lat(), start.lng(), start.riskType()));
+            }
+        } catch (RuntimeException e) {
+            log.warn("[길 시간 미리 받기 실패] caseId={} {}", caseId, e.toString());
+        }
     }
 
     /**

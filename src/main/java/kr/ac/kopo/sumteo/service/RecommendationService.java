@@ -53,6 +53,7 @@ import java.util.List;
  *   4) 오늘 시간표 없음·확인필요  → UNVERIFIED / HOURS_UNKNOWN
  *   5) 지금 닫혀 있음             → EXCLUDED   / CLOSED_AT_WINDOW
  *   6) 이용 조건 미상             → UNVERIFIED / ELIGIBILITY_UNKNOWN
+ *   6-2) 실제 길로 걸어서 20분 넘음 → EXCLUDED   / WALK_TOO_FAR (길 시간을 미리 받아 둔 곳만. 못 받았으면 직선거리 판정 그대로)
  *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT.
  *      이미 고른 곳과 같은 장소(30m 안이거나 주소가 같음)는 EXCLUDED / SAME_PLACE — 같은 건물을 두 번 안내하지 않는다
  *   8) 7)이 한 곳도 없을 때만 조건부로 올린다 (가까운 순 1~3위). decision = SELECTED 이지만 reason_codes 가 남는다 = 조건부 안내.
@@ -116,6 +117,8 @@ public class RecommendationService {
 
     @Value("${sumteo.recommend.radius-m}")
     private int radiusM;
+    @Value("${sumteo.recommend.max-walk-minutes}")
+    private int maxWalkMinutes;
     @Value("${sumteo.demo.mode}")
     private boolean demoMode;
     @Value("${sumteo.demo.recommend-time}")
@@ -136,6 +139,35 @@ public class RecommendationService {
     // =====================================================================================
     // 추천 실행
     // =====================================================================================
+    /**
+     * 출발 위치에서 직선 반경 안에 있는 쉼터들 — 추천을 돌리기 전에 길 시간을 미리 물어볼 대상 (WalkRouteService.warm).
+     * @param riskType null 이면 무더위 · 한파 둘 다
+     */
+    public List<WalkRouteService.Target> near(double lat, double lng, RiskType riskType) {
+        List<ShelterType> types = riskType == null ? List.of(ShelterType.HEAT, ShelterType.COLD)
+                : List.of(riskType == RiskType.COLD ? ShelterType.COLD : ShelterType.HEAT);
+        List<WalkRouteService.Target> targets = new ArrayList<>();
+        for (ShelterType type : types) {
+            for (Shelter shelter : shelterRepository.findByActiveTrueAndShelterType(type)) {
+                double shelterLat = shelter.getLatitude().doubleValue(), shelterLng = shelter.getLongitude().doubleValue();
+                if (GeoUtil.distanceM(lat, lng, shelterLat, shelterLng) <= radiusM) {
+                    targets.add(new WalkRouteService.Target(shelter.getShelterId(), shelterLat, shelterLng));
+                }
+            }
+        }
+        return targets;
+    }
+
+    /** 미리보기 요청의 출발 좌표: 요청에 있으면 그것, 없으면 등록된 집 위치. 정할 수 없으면 null (그때는 save() 가 오류를 낸다) */
+    public double[] startOf(JwtPrincipal loginUser, CreateRecommendationRequestDto request) {
+        if (request.lat() != null && request.lng() != null) {
+            return new double[]{request.lat(), request.lng()};
+        }
+        careLinkService.checkAccess(loginUser, request.elderId());
+        return elderProfileRepository.findById(request.elderId()).filter(ElderProfile::hasLocation)
+                .map(elder -> new double[]{elder.getRegisteredLat().doubleValue(), elder.getRegisteredLng().doubleValue()}).orElse(null);
+    }
+
     /**
      * 추천을 한 번 돌리고 recommendation_run 1행 + candidate_evaluation N행을 저장한다.
      * @param caseId        안내에 딸린 추천이면 그 번호. 앱 미리보기면 null
@@ -158,6 +190,15 @@ public class RecommendationService {
             evaluations.add(evaluate(shelter, distance, now, riskType, warning));
         }
         evaluations.sort(Comparator.comparingInt(Evaluation::distanceM));
+
+        // ①-1 직선으로는 360m 안이어도 길이 돌아가서 걸어서 20분이 넘는 곳은 뺀다 (실서버에서 직선 193m · 길 642m · 14분인 곳이 나왔다).
+        //   길 시간은 추천 전에 트랜잭션 밖에서 받아 둔 값만 본다 (WalkRouteService.warm). 받아 둔 값이 없으면 건드리지 않는다
+        evaluations.replaceAll(e -> {
+            boolean inPlay = e.decision() == DecisionCode.SELECTED || e.openButHoursUnknown() || e.memberOnly();
+            boolean tooLong = inPlay && walkRouteService.known(lat, lng, e.shelter().getShelterId())
+                    .map(walk -> walk.minutes() > maxWalkMinutes).orElse(false);
+            return tooLong ? new Evaluation(e.shelter(), e.distanceM(), DecisionCode.EXCLUDED, ReasonCode.WALK_TOO_FAR, null) : e;
+        });
 
         // ①-2 바로 추천할 곳이 하나도 없으면 조건부로 올린다 (판정 순서 8)
         //   먼저: 누구나 이용 + 운영시간만 모르는 곳 ("열려 있는지 확인되지 않았어요")

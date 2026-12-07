@@ -17,6 +17,14 @@ public interface ShelterRepository extends JpaRepository<Shelter, Long> {
     @org.springframework.data.jpa.repository.Query("SELECT s.shelterId FROM Shelter s WHERE s.active = TRUE ORDER BY s.shelterId")
     List<Long> findActiveIds();
 
+    /** 시드(database/02_seed.sql)로 넣은 시연용 샘플 쉼터 가운데 아직 쓰고 있는 것 */
+    @Query("SELECT s FROM Shelter s WHERE s.active = TRUE AND s.currentSourceRecord.batchId = 'SEED'")
+    List<Shelter> findActiveSamples();
+
+    /** 공공 API · CSV 로 실제로 받은 쉼터 가운데 쓰고 있는 것의 수 */
+    @Query("SELECT COUNT(s) FROM Shelter s WHERE s.active = TRUE AND s.currentSourceRecord.batchId <> 'SEED'")
+    long countActiveReal();
+
     /** F7 추천 후보: 그 종류(무더위/한파)의 활성 쉼터 */
     List<Shelter> findByActiveTrueAndShelterType(ShelterType shelterType);
 

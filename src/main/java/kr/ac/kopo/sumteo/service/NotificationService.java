@@ -115,7 +115,9 @@ public class NotificationService {
             case ESCALATION -> "2차 알림 (부모님이 아직 안 여심)";
             case LIFTED -> "해제 안내";
         };
-        return "[숨터] " + who + " · " + kind;
+        // 부모님이 여러 분이면 같은 제목의 메일이 여러 통 오므로 어느 분 건인지 호칭을 붙인다
+        String elderName = delivery.getGuidanceCase().getElder().getDisplayName();
+        return "[숨터] " + who + " (" + elderName + ") · " + kind;
     }
 
     // ───────────── ① 누구에게 ─────────────

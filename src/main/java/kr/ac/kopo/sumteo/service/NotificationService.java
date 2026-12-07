@@ -29,6 +29,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -277,11 +278,18 @@ public class NotificationService {
     }
 
     // ───────────── API 36: 발송 결과·시도 이력 ─────────────
-    /** 관리자는 전체, 보호자는 자기 부모님 것만 (최근 200건) */
-    public List<FindAllNotificationResponseDto> findAllNotification(JwtPrincipal loginUser, Long caseId, DeliveryStatus status) {
+    /**
+     * 관리자는 전체, 보호자는 자기 부모님 것만 (최근 200건).
+     * @param recipientType 받는 사람으로 거르기 (부모님 문자만 / 보호자 알림만). null 이면 둘 다
+     * @param date          그 날 만든 발송만. null 이면 날짜로 거르지 않는다 (이슈 #1)
+     */
+    public List<FindAllNotificationResponseDto> findAllNotification(JwtPrincipal loginUser, Long caseId, DeliveryStatus status,
+                                                                    RecipientType recipientType, LocalDate date) {
+        LocalDateTime fromAt = date == null ? null : date.atStartOfDay();
+        LocalDateTime toAt = date == null ? null : date.plusDays(1).atStartOfDay();
         Long guardianId = loginUser.isAdmin() ? null : loginUser.getUserId();
         Map<Long, String> guardiansByElder = new HashMap<>();   // 같은 부모님이 여러 줄에 나오므로 한 번만 읽는다
-        return notificationDeliveryRepository.findAllNotification(guardianId, caseId, status, PageRequest.of(0, 200)).stream()
+        return notificationDeliveryRepository.findAllNotification(guardianId, caseId, status, recipientType, fromAt, toAt, PageRequest.of(0, 200)).stream()
                 .map(delivery -> new FindAllNotificationResponseDto(delivery,
                         notificationAttemptRepository.findByNotificationIdOrderByAttemptNo(delivery.getNotificationId()).stream()
                                 .map(AttemptResponseDto::new)

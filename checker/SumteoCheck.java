@@ -212,6 +212,12 @@ public class SumteoCheck {
         expect(detail, 200, "\"capacity\":60", "'60명' → 60");
         expect(call("GET", "/shelters/999999", g1Token, null), 404, "NOT_FOUND_SHELTER", "없는 쉼터 → 404");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보시 22시 30분까지 연장\"}"), 200, "\"extendedClosesAt\":\"22:30:00\"", "비고 해석 다시 실행 → 22시 30분");
+        // 이슈 #3: 요일을 나눠 적은 비고는 요일마다 다른 연장 시각으로 저장한다 (평일 21시, 주말·공휴일 18시)
+        expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보 발효 시 (평일) 09~21, (주말, 공휴일) 10~18 운영 실시\"}"), 200, "\"extendedClosesAt\":\"21:00:00\"", "요일을 나눠 적은 비고를 규칙으로 읽음 (LLM 을 부르지 않음)");
+        Res byDay = call("GET", "/shelters/" + shelterId, g1Token, null);
+        check(byDay.body().contains("\"extendedClosesAt\":\"21:00:00\"") && byDay.body().contains("\"extendedClosesAt\":\"18:00:00\""), "연장 시각이 평일 21시 · 주말 18시로 따로 저장됨");
+        check(byDay.body().split("\"extendedClosesAt\":\"18:00:00\"", -1).length - 1 == 3, "주말·공휴일 = 토 · 일 · 공휴일 3줄");
+        expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보시 22시 30분까지 연장\"}"), 200, "\"extendedClosesAt\":\"22:30:00\"", "요일을 말하지 않은 비고 → 모든 요일에 같은 시각");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", g1Token, "{\"remark\":\"x\"}"), 403, "PERMISSION_DENIED", "보호자가 비고 해석 → 403");
 
         // 소켓 수신 (9090 포트). 서버 설정에서 꺼 두었으면 건너뛴다
@@ -409,6 +415,10 @@ public class SumteoCheck {
         expect(call("GET", "/shelters?page=1", adminToken, null), 200, "\"shelterId\"", "쉼터 목록 한 쪽 (page)");
         expect(call("GET", "/guidance-cases", adminToken, null), 200, "\"caseId\":", "관리자는 전체 안내 목록");
         expect(call("GET", "/notifications?status=SENT", adminToken, null), 200, "\"statusCode\":\"SENT\"", "발송 목록을 상태로 거름");
+        Res elderOnly = call("GET", "/notifications?recipientType=ELDER", adminToken, null);   // 이슈 #1
+        check(elderOnly.status() == 200 && elderOnly.body().contains("\"recipientType\":\"ELDER\"") && !elderOnly.body().contains("\"recipientType\":\"GUARDIAN\""), "발송 목록을 받는 사람(부모님만)으로 거름");
+        expect(call("GET", "/notifications?date=" + java.time.LocalDate.now(), adminToken, null), 200, "\"recipientName\"", "발송 목록을 날짜(오늘)로 거름");
+        expect(call("GET", "/notifications?date=2000-01-01", adminToken, null), 200, "\"data\":[]", "발송이 없던 날짜 → 빈 목록");
     }
 
     // ---------------- 6단계: 30분 미열람 2차 알림 (따로 실행) ----------------

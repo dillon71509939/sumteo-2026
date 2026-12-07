@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207i">
+<link rel="stylesheet" href="/common.css?v=1207j">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207i"></script>
-<script src="/common.js?v=1207i"></script>
+<script src="/config.js?v=1207j"></script>
+<script src="/common.js?v=1207j"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -524,24 +524,35 @@ async function showShelterDialog(id, refresh) {
 async function showDeliveries(initialStatus = '') {
   const statusSel = el('select', {}, [['', '전체'], ['FAILED', '실패'], ['UNKNOWN', '결과 불명'], ['SENT', '보냄'], ['CANCELLED', '취소'], ['PENDING', '대기']].map(([v, t]) => el('option', { value: v }, t)));
   statusSel.value = initialStatus;
-  const list = el('div', {});
+  const whoSel = el('select', {}, [['', '전체'], ['ELDER', '부모님 (문자)'], ['GUARDIAN', '보호자 (알림)']].map(([v, t]) => el('option', { value: v }, t)));
+  const dateIn = el('input', { type: 'date' });
+  const list = el('div', {}), countNote = el('span', { class: 'small muted' });
   const load = async () => {
-    const rows = await api('GET', '/notifications' + (statusSel.value ? '?status=' + statusSel.value : ''));
+    const query = [statusSel.value && 'status=' + statusSel.value, whoSel.value && 'recipientType=' + whoSel.value, dateIn.value && 'date=' + dateIn.value].filter(Boolean).join('&');
+    const rows = await api('GET', '/notifications' + (query ? '?' + query : ''));
+    countNote.textContent = (dateIn.value ? dateIn.value.slice(5).replace('-', '/') + ' 에 만든 발송 ' : '최근 발송 ') + rows.length + '건' + (rows.length === 200 ? ' (200건까지만 보여 줍니다. 날짜로 좁혀 보세요)' : '');
     // 받는 사람: "부모님 · 어머니 / 010-****-0000" 또는 "보호자 · 딸 A / daughter". 가족: 누구네 부모님인지, 그분의 무엇인지
-    clear(list).append(table(['#', '안내', '받는 사람', '가족', '종류', '채널', '상태', '시도 이력', '보낸 때', ''],
+    clear(list).append(table(['#', '안내', '받는 사람', '어느 가족', '종류', '채널', '상태', '시도 이력', '보낸 때', ''],
       rows.map(d => [d.notificationId, '#' + d.caseId,
-        el('div', {}, el('b', {}, label('recipient', d.recipientType) + ' · ' + (d.recipientName || d.displayName)), d.recipientDetail ? el('div', { class: 'small muted' }, d.recipientDetail) : null),
-        d.familyNote || '-', label('notificationType', d.notificationType), label('channel', d.channelCode),
+        el('div', {}, el('span', { class: 'badge ' + (d.recipientType === 'ELDER' ? 'good' : 'info') }, label('recipient', d.recipientType)), ' ', el('b', {}, d.recipientName || d.displayName), d.recipientDetail ? el('div', { class: 'small muted' }, d.recipientDetail) : null),
+        d.familyNote ? (d.recipientType === 'ELDER' ? '이분의 ' + d.familyNote : '부모님 ' + d.familyNote) : '-', label('notificationType', d.notificationType), label('channel', d.channelCode),
         deliveryBadge(d.statusCode),
         el('span', { class: 'small' }, d.attempts.map(a => `${a.attemptNo}차 ${label('deliveryStatus', a.statusCode)}${a.errorCode ? ' (' + a.errorCode + ')' : ''}`).join(' → ') || '-'),
         when(d.createdAt),
         d.statusCode === 'FAILED' ? el('button', { class: 'btn small', onclick: ev => run(ev.target, async () => { const r = await api('POST', `/notifications/${d.notificationId}/retry`); toast('다시 보낸 결과: ' + label('deliveryStatus', r.status)); load(); }) }, '재시도') : '']),
       '발송 기록이 없습니다.'));
   };
-  statusSel.addEventListener('change', load);
+  [statusSel, whoSel, dateIn].forEach(x => x.addEventListener('change', load));
   view.append(el('h1', {}, '발송 관리'),
-    el('p', { class: 'muted small' }, '수신자 1명 = 1행. "가족" 칸은 부모님에게 보낸 줄이면 그분의 보호자를, 보호자에게 보낸 줄이면 어느 분의 누구인지를 보여 줍니다. 실패하면 서버가 1분 간격으로 3번까지 자동으로 다시 보냅니다. "결과 불명"은 실제로 갔는지 모르는 상태라 이중 발송을 막기 위해 자동으로 다시 보내지 않습니다.'),
-    el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel), el('section', { class: 'card' }, list));
+    el('div', { class: 'card', style: 'padding:12px 16px' }, el('b', {}, '안내 한 건에서 발송이 여러 건 나갑니다. '), '부모님께는 쉼터가 담긴 문자 1건, 연결된 보호자에게는 한 사람마다 알림 1건이 따로 나갑니다. 그래서 "받는 사람"에 부모님과 보호자가 함께 나옵니다. 부모님이 문자를 안 여시면 보호자에게만 2차 알림이 한 번 더 나갑니다.'),
+    el('p', { class: 'muted small' }, '받는 사람 1명 = 1행. "어느 가족" 칸은 부모님에게 보낸 줄이면 그분의 보호자를, 보호자에게 보낸 줄이면 어느 부모님의 누구인지를 보여 줍니다. 실패하면 서버가 1분 간격으로 3번까지 자동으로 다시 보냅니다. "결과 불명"은 실제로 갔는지 모르는 상태라 이중 발송을 막기 위해 자동으로 다시 보내지 않습니다.'),
+    el('div', { class: 'row', style: 'gap:12px;flex-wrap:wrap;align-items:end' },
+      el('label', { class: 'field', style: 'max-width:160px' }, '상태', statusSel),
+      el('label', { class: 'field', style: 'max-width:180px' }, '받는 사람', whoSel),
+      el('label', { class: 'field', style: 'max-width:180px' }, '날짜', dateIn),
+      el('button', { class: 'btn small', onclick: () => { dateIn.value = ''; whoSel.value = ''; statusSel.value = ''; load(); } }, '거르기 지우기'),
+      countNote),
+    el('section', { class: 'card' }, list));
   await load();
 }
 

@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import kr.ac.kopo.sumteo.constant.DeliveryStatus;
+import kr.ac.kopo.sumteo.constant.RecipientType;
 import kr.ac.kopo.sumteo.dto.notification.SendNotificationRequestDto;
 import kr.ac.kopo.sumteo.jwt.JwtPrincipal;
 import kr.ac.kopo.sumteo.service.GuidanceFlowService;
@@ -14,7 +15,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import kr.ac.kopo.sumteo.util.ResponseUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
 
 @Tag(name = "발송 (Notification)", description = "부모님 문자 · 보호자 알림 발송과 재시도 — API 명세서 34~36")
 @RestController
@@ -46,12 +50,14 @@ public class NotificationController {
         return ResponseUtil.SUCCESS(guidanceFlowService.retry(notificationId));
     }
 
-    @Operation(summary = "발송 결과·시도 이력", description = "caseId · status 로 거릅니다. 보호자는 내 부모님 것만 (최근 200건)")
+    @Operation(summary = "발송 결과·시도 이력", description = "caseId · status · recipientType(ELDER/GUARDIAN) · date(2026-12-08) 로 거릅니다. 보호자는 내 부모님 것만 (최근 200건)")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: [ { notificationId, recipientType, channelCode, statusCode, messageSnapshot, attempts: [ … ] } ]")})
     @GetMapping
     public ResponseEntity<?> findAllNotification(@AuthenticationPrincipal JwtPrincipal loginUser,
                                                  @RequestParam(required = false) Long caseId,
-                                                 @RequestParam(required = false) DeliveryStatus status) {
-        return ResponseUtil.SUCCESS(notificationService.findAllNotification(loginUser, caseId, status));
+                                                 @RequestParam(required = false) DeliveryStatus status,
+                                                 @RequestParam(required = false) RecipientType recipientType,
+                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseUtil.SUCCESS(notificationService.findAllNotification(loginUser, caseId, status, recipientType, date));
     }
 }

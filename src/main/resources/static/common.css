@@ -109,6 +109,9 @@ tr.tap { cursor: pointer; } tr.tap:hover td { background: var(--brand-soft); }
 .timeline .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line); margin-top: 6px; }
 .timeline li.done .dot { background: var(--brand); }
 .timeline li.done .what { font-weight: 700; }
+.timeline li.missed .dot { background: var(--card); border: 2px solid var(--warn); }
+.timeline li.missed .what { color: var(--warn); font-weight: 700; }
+.timeline li:not(.done):not(.missed) .what { color: var(--muted); }
 
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #17231f; color: #fff; padding: 12px 18px; border-radius: 12px; opacity: 0; pointer-events: none; transition: all .2s; max-width: 90vw; z-index: 2000; }
 #toast.show { opacity: 1; transform: translateX(-50%); }

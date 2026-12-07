@@ -71,6 +71,9 @@ public class LlmClient {
             }
             HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
             int latency = (int) (System.currentTimeMillis() - startedAt);
+            if (response.statusCode() == 429) {   // LLM 쪽 사용량 초과. 부르는 쪽이 이걸 보고 더 부르지 않는다
+                return new Result(false, response.body(), LlmFailReason.LIMIT_REACHED, latency, model);
+            }
             if (response.statusCode() / 100 != 2) {
                 return new Result(false, response.body(), LlmFailReason.PARSE_ERROR, latency, model);
             }

@@ -20,7 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,8 +49,53 @@ public class ShelterScheduleService {
         }
     }
 
-    /** 특보 시 연장 운영 1건: 어떤 특보일 때(condition) 몇 시까지(closes). origin = 읽은 쪽(RULE 정규식 / LLM) */
-    public record Extension(ConditionCode condition, LocalTime closes, Origin origin, Long llmExecutionId) {
+    /**
+     * 특보 시 연장 운영: 어떤 특보일 때(condition) 요일마다 몇 시까지(closesByDay). origin = 읽은 쪽(RULE 정규식 / LLM).
+     * closes = 그중 가장 늦은 시각 (화면에 한 줄로 보여 줄 때 쓴다).
+     * 비고가 "(평일) 09~21, (주말, 공휴일) 10~18" 처럼 요일을 나눠 적었으면 요일마다 다른 시각이 들어간다 (이슈 #3).
+     */
+    public record Extension(ConditionCode condition, LocalTime closes, Origin origin, Long llmExecutionId, Map<DayCode, LocalTime> closesByDay) {
+    }
+
+    /** 요일을 나눠 적은 꼴: "(평일) 09~21", "주말·공휴일 10:00~18:00", "토요일 9시~13시" */
+    private static final String DAY_WORD = "평일|주중|주말|토요일|일요일|공휴일|휴일";
+    private static final Pattern BY_DAY = Pattern.compile(
+            "((?:" + DAY_WORD + ")(?:\\s*[,·/및]\\s*(?:" + DAY_WORD + "))*)\\s*\\)?\\s*[:：]?\\s*"
+                    + "(\\d{1,2})(?:\\s*[:시]\\s*(\\d{1,2})?\\s*분?)?\\s*[~\\-∼～]\\s*(\\d{1,2})(?:\\s*[:시]\\s*(\\d{1,2})?\\s*분?)?");
+    private static final Pattern DAY_MENTION = Pattern.compile(DAY_WORD);
+
+    /** "주말, 공휴일" → [SAT, SUN, HOLIDAY] */
+    private static Set<DayCode> daysOf(String words) {
+        Set<DayCode> days = EnumSet.noneOf(DayCode.class);
+        Matcher m = DAY_MENTION.matcher(words);
+        while (m.find()) {
+            switch (m.group()) {
+                case "평일", "주중" -> days.add(DayCode.WEEKDAY);
+                case "주말" -> { days.add(DayCode.SAT); days.add(DayCode.SUN); }
+                case "토요일" -> days.add(DayCode.SAT);
+                case "일요일" -> days.add(DayCode.SUN);
+                default -> days.add(DayCode.HOLIDAY);
+            }
+        }
+        return days;
+    }
+
+    /** 시·분 숫자 → 시각. 24시는 하루의 끝(23:59). 말이 안 되는 숫자면 null */
+    private static LocalTime timeOf(int hour, int minute) {
+        return hour == 24 && minute == 0 ? LocalTime.of(23, 59)
+                : hour <= 23 && minute <= 59 ? LocalTime.of(hour, minute) : null;
+    }
+
+    /** 한 시각을 여러 요일에 똑같이 넣은 표 */
+    private static Map<DayCode, LocalTime> sameFor(Set<DayCode> days, LocalTime time) {
+        Map<DayCode, LocalTime> map = new EnumMap<>(DayCode.class);
+        days.forEach(day -> map.put(day, time));
+        return map;
+    }
+
+    private static Extension extension(ConditionCode condition, Map<DayCode, LocalTime> byDay, Origin origin, Long llmExecutionId) {
+        LocalTime latest = byDay.values().stream().max(Comparator.naturalOrder()).orElseThrow();
+        return new Extension(condition, latest, origin, llmExecutionId, byDay);
     }
 
     /** 규칙이 읽는 꼴: "…21시까지…", "…21:30까지…", "…오후 9시까지…" */
@@ -77,10 +125,12 @@ public class ShelterScheduleService {
             return Hours.unknown();
         }
         LocalTime closes = normal.getClosesAt();
+        DayCode today = holidayService.dayCode(date);
         if (warning) {
             ConditionCode condition = riskType == RiskType.COLD ? ConditionCode.COLD_WARNING : ConditionCode.HEAT_WARNING;
             LocalTime extended = shelterScheduleRepository
                     .findByShelter_ShelterIdAndCurrentTrueAndConditionCode(shelterId, condition).stream()
+                    .filter(s -> s.getDayCode() == today)   // 연장 시각도 요일마다 다를 수 있다 (평일 21시, 주말 18시)
                     .filter(s -> s.getValidationStatus() == ValidationStatus.OK && s.getExtendedClosesAt() != null)
                     .max(Comparator.comparing(ShelterSchedule::getScheduleId))
                     .map(ShelterSchedule::getExtendedClosesAt)
@@ -179,7 +229,11 @@ public class ShelterScheduleService {
     public Extension readExtension(Long sourceRecordId, ShelterType shelterType, String remark, LlmService.Quota remarkQuota) {
         ConditionCode condition = shelterType == ShelterType.COLD ? ConditionCode.COLD_WARNING : ConditionCode.HEAT_WARNING;
 
-        // ① 규칙: "~까지"가 여러 번 나오면 가장 늦은 시각이 연장 마감이다 ("평소 18시까지, 특보 시 21시까지 연장" → 21시)
+        // 요일을 말하지 않았으면 모든 요일에, 말했으면 그 요일에만 적용한다 ("평일 폭염특보 시 21시까지" → 평일만)
+        Set<DayCode> mentioned = daysOf(remark);
+        Set<DayCode> appliesTo = mentioned.isEmpty() ? EnumSet.allOf(DayCode.class) : mentioned;
+
+        // ①-1 규칙: "~까지"가 여러 번 나오면 가장 늦은 시각이 연장 마감이다 ("평소 18시까지, 특보 시 21시까지 연장" → 21시)
         LocalTime latest = null;
         Matcher m = UNTIL.matcher(remark);
         while (m.find()) {
@@ -187,62 +241,101 @@ public class ShelterScheduleService {
             if (m.group(1) != null && !m.group(1).equals("오전") && hour < 12) {
                 hour += 12;                                   // 오후·밤·저녁 9시 → 21시
             }
-            int minute = m.group(3) == null ? 0 : Integer.parseInt(m.group(3));
-            LocalTime time = hour == 24 && minute == 0 ? LocalTime.of(23, 59)          // 24시 = 하루의 끝 (ParseUtil 과 같은 약속)
-                    : hour <= 23 && minute <= 59 ? LocalTime.of(hour, minute) : null;
+            LocalTime time = timeOf(hour, m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
             if (time != null && (latest == null || time.isAfter(latest))) {
                 latest = time;
             }
         }
         if (latest != null) {
-            return new Extension(condition, latest, Origin.RULE, null);
+            return extension(condition, sameFor(appliesTo, latest), Origin.RULE, null);
+        }
+
+        // ①-2 규칙: "까지"가 없고 요일을 나눠 적은 꼴 "(평일) 09~21, (주말, 공휴일) 10~18" → 요일마다 그 범위의 끝 시각 (이슈 #3)
+        Map<DayCode, LocalTime> byDay = new EnumMap<>(DayCode.class);
+        Matcher d = BY_DAY.matcher(remark);
+        while (d.find()) {
+            LocalTime end = timeOf(Integer.parseInt(d.group(4)), d.group(5) == null ? 0 : Integer.parseInt(d.group(5)));
+            if (end != null) {
+                daysOf(d.group(1)).forEach(day -> byDay.merge(day, end, (a, b) -> a.isAfter(b) ? a : b));
+            }
+        }
+        if (!byDay.isEmpty()) {
+            return extension(condition, byDay, Origin.RULE, null);
         }
 
         // ② LLM: 규칙이 못 읽었을 때만
         if (!llmService.enabled()) {
             return null;
         }
-        if (remarkQuota != null && !remarkQuota.take()) {
-            return null;                                      // 이번 수집의 LLM② 상한을 넘음 → 미상으로 둔다
+        // 같은 비고 문장은 이번 수집에서 한 번만 묻는다 (쉼터 수백 곳이 같은 문장을 쓴다 — 이슈 #3 의 사용량 초과 원인)
+        LlmService.Exec exec = remarkQuota == null ? null : remarkQuota.answered(remark);
+        if (exec == null) {
+            if (remarkQuota != null && !remarkQuota.take()) {
+                return null;                                  // 이번 수집의 LLM② 상한을 넘었거나, LLM 쪽 사용량이 다 찼다 → 미상으로 둔다
+            }
+            exec = llmService.parseRemark(sourceRecordId, remark);
+            if (remarkQuota != null) {
+                remarkQuota.remember(remark, exec);
+                if (exec.limited()) {
+                    remarkQuota.stop();                       // LLM 이 "사용량 초과"라고 답했다 → 이번 수집에서는 더 부르지 않는다
+                }
+            }
         }
-        LlmService.Exec exec = llmService.parseRemark(sourceRecordId, remark);
         if (!exec.ok()) {
             return null;                                      // 실패 기록(fallback)은 LlmService 가 이미 남겼다
         }
         try {
             JsonNode json = objectMapper.readTree(exec.text());
-            if (!json.hasNonNull("extended_closes_at")) {
-                llmService.markFallback(exec.id());           // 형식은 맞지만 연장 시각이 없음
-                return null;
-            }
             String parsedCondition = json.hasNonNull("condition") ? json.get("condition").asText() : "NORMAL";
             ConditionCode finalCondition = parsedCondition.equals("HEAT_WARNING") ? ConditionCode.HEAT_WARNING
                     : parsedCondition.equals("COLD_WARNING") ? ConditionCode.COLD_WARNING : condition;
-            return new Extension(finalCondition, LocalTime.parse(json.get("extended_closes_at").asText()), Origin.LLM, exec.id());
+
+            // LLM 이 요일별로 답했으면 그대로, 한 시각만 답했으면 비고가 말한 요일(없으면 모든 요일)에 넣는다
+            Map<DayCode, LocalTime> llmByDay = new EnumMap<>(DayCode.class);
+            JsonNode perDay = json.path("extended_by_day");
+            for (DayCode day : DayCode.values()) {
+                if (perDay.hasNonNull(day.name())) {
+                    llmByDay.put(day, LocalTime.parse(perDay.get(day.name()).asText()));
+                }
+            }
+            if (llmByDay.isEmpty() && json.hasNonNull("extended_closes_at")) {
+                llmByDay.putAll(sameFor(appliesTo, LocalTime.parse(json.get("extended_closes_at").asText())));
+            }
+            if (llmByDay.isEmpty()) {
+                llmService.markFallback(exec.id());           // 형식은 맞지만 연장 시각이 없음
+                return null;
+            }
+            return extension(finalCondition, llmByDay, Origin.LLM, exec.id());
         } catch (Exception e) {
             llmService.markFallback(exec.id());
             return null;
         }
     }
 
-    /** 연장 줄을 넣는다. 같은 상황의 옛 연장 줄은 비활성화한다 */
+    /** 연장 줄을 요일마다 한 줄씩 넣는다. 같은 상황의 옛 연장 줄은 비활성화한다 */
     @Transactional
     public Long insertExtension(Shelter shelter, Long sourceRecordId, Extension extension, String remark) {
         shelterScheduleRepository.findByShelter_ShelterIdAndCurrentTrueAndConditionCode(shelter.getShelterId(), extension.condition())
                 .forEach(ShelterSchedule::retire);
-        ShelterSchedule schedule = ShelterSchedule.builder()
-                .shelter(shelter)
-                .sourceRecordId(sourceRecordId)
-                .llmExecutionId(extension.llmExecutionId())
-                .dayCode(DayCode.WEEKDAY)
-                .conditionCode(extension.condition())
-                .extendedClosesAt(extension.closes())
-                .current(true)
-                .validationStatus(ValidationStatus.OK)
-                .origin(extension.origin())
-                .evidenceText(ParseUtil.cut(remark, 300))
-                .build();
-        shelterScheduleRepository.save(schedule);
-        return schedule.getScheduleId();
+        Long firstId = null;
+        for (Map.Entry<DayCode, LocalTime> entry : extension.closesByDay().entrySet()) {
+            ShelterSchedule schedule = ShelterSchedule.builder()
+                    .shelter(shelter)
+                    .sourceRecordId(sourceRecordId)
+                    .llmExecutionId(extension.llmExecutionId())
+                    .dayCode(entry.getKey())
+                    .conditionCode(extension.condition())
+                    .extendedClosesAt(entry.getValue())
+                    .current(true)
+                    .validationStatus(ValidationStatus.OK)
+                    .origin(extension.origin())
+                    .evidenceText(ParseUtil.cut(remark, 300))
+                    .build();
+            shelterScheduleRepository.save(schedule);
+            if (firstId == null) {
+                firstId = schedule.getScheduleId();
+            }
+        }
+        return firstId;
     }
 }

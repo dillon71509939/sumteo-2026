@@ -158,7 +158,7 @@ const LABEL = {
   day: { WEEKDAY: '평일', SAT: '토요일', SUN: '일요일', HOLIDAY: '공휴일' },
   condition: { NORMAL: '평소', HEAT_WARNING: '폭염특보 시', COLD_WARNING: '한파특보 시' },
   useCase: { HEADER_MAP: '① 열 이름 맞추기', REMARK_PARSE: '② 비고 해석', MESSAGE_FIRST: '③ 1차 안내문', MESSAGE_ESCALATION: '③ 2차 알림문', MESSAGE_LIFTED: '③ 해제 안내문' },
-  failReason: { TIMEOUT: '시간 초과', PARSE_ERROR: '형식 오류', UNKNOWN_FACT: '없는 사실 사용', MISSING_FACT: '사실 누락', LIMIT_REACHED: 'LLM 꺼짐' },
+  failReason: { TIMEOUT: '시간 초과', PARSE_ERROR: '형식 오류', UNKNOWN_FACT: '없는 사실 사용', MISSING_FACT: '사실 누락', LIMIT_REACHED: 'LLM 사용량 초과 또는 꺼짐' },
   ingest: { ISSUED: '새 특보 → 안내를 보냈습니다', UPGRADED: '격상 → 안내를 다시 보냈습니다', DUPLICATE: '이미 같은(또는 더 높은) 특보가 발효 중 → 다시 보내지 않았습니다', LIFTED: '해제 → 종료 안내를 보냈습니다' },
 };
 function label(group, code) { return code === null || code === undefined ? '-' : (LABEL[group] && LABEL[group][code]) || code; }

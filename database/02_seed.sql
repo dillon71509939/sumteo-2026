@@ -62,7 +62,10 @@ INSERT INTO shelter_schedule (shelter_id, source_record_id, day_code, condition_
  (6, 6, 'WEEKDAY', 'NORMAL', NULL,    NULL,    TRUE, 'REVIEW', 'RULE', '운영시간 별도 문의');
 
 INSERT INTO shelter_schedule (shelter_id, source_record_id, day_code, condition_code, opens_at, closes_at, extended_closes_at, is_current, validation_status, origin, evidence_text) VALUES
- (1, 1, 'WEEKDAY', 'HEAT_WARNING', NULL, NULL, '21:00', TRUE, 'OK', 'RULE', '폭염특보시 21시까지 연장');
+ (1, 1, 'WEEKDAY', 'HEAT_WARNING', NULL, NULL, '21:00', TRUE, 'OK', 'RULE', '폭염특보시 21시까지 연장'),
+ (1, 1, 'SAT', 'HEAT_WARNING', NULL, NULL, '21:00', TRUE, 'OK', 'RULE', '폭염특보시 21시까지 연장'),
+ (1, 1, 'SUN', 'HEAT_WARNING', NULL, NULL, '21:00', TRUE, 'OK', 'RULE', '폭염특보시 21시까지 연장'),
+ (1, 1, 'HOLIDAY', 'HEAT_WARNING', NULL, NULL, '21:00', TRUE, 'OK', 'RULE', '폭염특보시 21시까지 연장');   -- 연장 시각은 요일마다 한 줄 (요일을 말하지 않은 비고는 모든 요일에 같은 시각)
 
 -- ===== 한파쉼터 2곳 (COLD). 같은 건물이어도 한파쉼터 데이터셋(15139703)에서 온 별도 원문·별도 쉼터 행 =====
 INSERT INTO source_record (source_record_id, batch_id, source_name, dataset_code, source_key, record_hash, raw_payload, validation_status) VALUES
@@ -74,6 +77,9 @@ INSERT INTO shelter (shelter_id, current_source_record_id, region_id, shelter_na
 INSERT INTO shelter_schedule (shelter_id, source_record_id, day_code, condition_code, opens_at, closes_at, extended_closes_at, is_current, validation_status, origin, evidence_text) VALUES
  (7, 7, 'WEEKDAY', 'NORMAL',       '09:00', '18:00', NULL,    TRUE, 'OK', 'RULE', '09:00~18:00'),
  (7, 7, 'WEEKDAY', 'COLD_WARNING', NULL,    NULL,    '20:00', TRUE, 'OK', 'RULE', '한파특보시 20시까지 연장'),
+ (7, 7, 'SAT', 'COLD_WARNING', NULL,    NULL,    '20:00', TRUE, 'OK', 'RULE', '한파특보시 20시까지 연장'),
+ (7, 7, 'SUN', 'COLD_WARNING', NULL,    NULL,    '20:00', TRUE, 'OK', 'RULE', '한파특보시 20시까지 연장'),
+ (7, 7, 'HOLIDAY', 'COLD_WARNING', NULL,    NULL,    '20:00', TRUE, 'OK', 'RULE', '한파특보시 20시까지 연장'),
  (8, 8, 'WEEKDAY', 'NORMAL',       '09:00', '22:00', NULL,    TRUE, 'OK', 'RULE', '09:00~22:00'),
  (8, 8, 'SAT',     'NORMAL',       '09:00', '18:00', NULL,    TRUE, 'OK', 'RULE', '09:00~18:00'),
  (8, 8, 'SUN',     'NORMAL',       '09:00', '18:00', NULL,    TRUE, 'OK', 'RULE', '09:00~18:00');

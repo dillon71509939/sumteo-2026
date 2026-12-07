@@ -79,10 +79,16 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
                                       AND cl.status = kr.ac.kopo.sumteo.constant.LinkStatus.ACTIVE))
               AND (:caseId IS NULL OR d.guidanceCase.caseId = :caseId)
               AND (:status IS NULL OR d.status = :status)
+              AND (:recipientType IS NULL OR d.recipientType = :recipientType)
+              AND (:fromAt IS NULL OR d.createdAt >= :fromAt)
+              AND (:toAt IS NULL OR d.createdAt < :toAt)
             ORDER BY d.notificationId DESC
             """)
     List<NotificationDelivery> findAllNotification(@Param("guardianId") Long guardianId, @Param("caseId") Long caseId,
-                                                   @Param("status") DeliveryStatus status, Pageable pageable);
+                                                   @Param("status") DeliveryStatus status,
+                                                   @Param("recipientType") RecipientType recipientType,
+                                                   @Param("fromAt") LocalDateTime fromAt, @Param("toAt") LocalDateTime toAt,
+                                                   Pageable pageable);
 
     // ── 관리자 지표 ──
     boolean existsByCareLink_CareLinkId(Long careLinkId);

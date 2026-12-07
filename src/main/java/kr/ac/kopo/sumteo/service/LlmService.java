@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -44,16 +46,34 @@ public class LlmService {
     private static final Pattern PLACE_WORD = Pattern.compile("[가-힣A-Za-z0-9]*(?:도서관|경로당|노인정|복지관|센터|회관|민원실|보건소|은행)");
 
     /** 호출 1번의 결과. id = llm_execution 번호, ok = 검사를 모두 통과해 써도 되는가, text = 쓸 값 */
-    public record Exec(Long id, boolean ok, String text) {
+    public record Exec(Long id, boolean ok, String text, boolean limited) {
+        public Exec(Long id, boolean ok, String text) {
+            this(id, ok, text, false);
+        }
     }
 
     /**
      * 수집 한 번에 LLM② 를 부를 수 있는 횟수 (기획안 6-2: 적재당 상한 200건).
      * take() 가 false 를 돌려주면 그 줄은 LLM 을 부르지 않고 미상으로 둔다. skipped = 그렇게 넘어간 줄 수.
+     * 같은 비고 문장의 답은 기억해 두고 다시 묻지 않는다 (answered · remember).
+     * LLM 쪽에서 "사용량 초과"가 오면 stop() 으로 남은 횟수를 0 으로 만든다 — 실패할 호출을 계속 보내지 않는다.
      */
     public static class Quota {
         private int left;
         private int skipped;
+        private final Map<String, Exec> answers = new HashMap<>();
+
+        public Exec answered(String remark) {
+            return answers.get(remark);
+        }
+
+        public void remember(String remark, Exec exec) {
+            answers.put(remark, exec);
+        }
+
+        public void stop() {
+            left = 0;
+        }
 
         public Quota(int limit) {
             this.left = limit;
@@ -109,7 +129,9 @@ public class LlmService {
      */
     public Exec parseRemark(Long sourceRecordId, String remark) {
         String system = "쉼터 운영 비고 문장에서 운영시간을 뽑는다. JSON 한 줄로만 답하라: "
-                + "{\"opens_at\":\"HH:MM\"|null,\"closes_at\":\"HH:MM\"|null,\"extended_closes_at\":\"HH:MM\"|null,\"condition\":\"NORMAL|HEAT_WARNING|COLD_WARNING\"}. "
+                + "{\"opens_at\":\"HH:MM\"|null,\"closes_at\":\"HH:MM\"|null,\"extended_closes_at\":\"HH:MM\"|null,\"condition\":\"NORMAL|HEAT_WARNING|COLD_WARNING\","
+                + "\"extended_by_day\":{\"WEEKDAY\":\"HH:MM\"|null,\"SAT\":\"HH:MM\"|null,\"SUN\":\"HH:MM\"|null,\"HOLIDAY\":\"HH:MM\"|null}|null}. "
+                + "특보 때 마감 시각이 평일·토·일·공휴일마다 다르게 적혀 있으면 extended_by_day 에 나눠 적어라. "
                 + "문장에 없는 시각을 만들어내지 마라. 모르면 null.";
         String masked = TextUtil.maskPhone(remark);   // 비고에 적힌 문의 전화번호는 보내지 않는다
         String user = "비고: " + masked;
@@ -123,11 +145,19 @@ public class LlmService {
             if (formatOk) {
                 try {
                     factOk = true;
+                    List<String> times = new ArrayList<>();
                     for (String key : List.of("opens_at", "closes_at", "extended_closes_at")) {
-                        if (!json.hasNonNull(key)) {
-                            continue;
+                        if (json.hasNonNull(key)) {
+                            times.add(json.get(key).asText());
                         }
-                        int hour = LocalTime.parse(json.get(key).asText()).getHour();
+                    }
+                    for (JsonNode perDay : json.path("extended_by_day")) {   // 요일별로 답한 시각도 똑같이 검사한다
+                        if (!perDay.isNull()) {
+                            times.add(perDay.asText());
+                        }
+                    }
+                    for (String time : times) {
+                        int hour = LocalTime.parse(time).getHour();
                         int hour12 = hour > 12 ? hour - 12 : hour;
                         if (!hasNumber(masked, hour) && !hasNumber(masked, hour12)) {
                             factOk = false;
@@ -141,7 +171,8 @@ public class LlmService {
             }
         }
         Long id = record(LlmUseCase.REMARK_PARSE, sourceRecordId, null, null, user, result, formatOk, formatOk ? factOk : null);
-        return new Exec(id, formatOk && factOk, json == null ? null : json.toString());
+        return new Exec(id, formatOk && factOk, json == null ? null : json.toString(),
+                result.failReason() == LlmFailReason.LIMIT_REACHED);
     }
 
     /** 글 안에 그 숫자가 "따로 떨어져" 있는가. hasNumber("120명, 21시", 2) = false, hasNumber("21시까지", 21) = true */

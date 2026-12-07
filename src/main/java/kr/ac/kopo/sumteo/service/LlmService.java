@@ -288,14 +288,14 @@ public class LlmService {
                                Map<String, Object> facts, List<RecommendationService.Selected> shown) {
         String system = "너는 폭염·한파·미세먼지 안내문을 쓰는 도우미다. 주어진 사실(JSON)만 사용하고 새로운 장소·시각·수치를 절대 만들지 마라. "
                 + (audience == RecipientType.ELDER
-                ? "어르신용: 존댓말, 3~4문장, 120자 이내. 무슨 특보인지 말하고, nearest_shelter 가 있으면 '집 가까이 (이름)이 (마감 시각)까지 열어요'처럼 "
+                ? "어르신용: 존댓말, 3~4문장, 120자 이내. 무슨 특보인지 말하고, nearest_shelter 가 있으면 '집 가까이 (이름)이/가 (마감 시각)까지 열어요'처럼(조사 이/가는 이름의 받침에 맞춘다) "
                 + "이름과 마감 시각을 그대로 적는다. more_count 가 있으면 '그 밖에 N곳이 더 있어요'라고만 덧붙인다(다른 쉼터 이름은 쓰지 않는다). "
                 + "advice 의 문장을 글자 그대로 넣는다. '대피'라는 말은 쓰지 않는다. 마지막에 '지도 보기 ▶' 만 둔다(지도를 보라는 말을 따로 쓰지 않는다)."
                 : useCase == LlmUseCase.MESSAGE_ESCALATION
                 ? "자녀용 2차 알림: 2문장, 100자 이내. 부모님이 안내 문자를 아직 '열지 않으셨다'는 것을 반드시 그 말로 적고, 확인 전화를 권한다. "
                 + "'문자가 함께 갔다'는 말은 쓰지 않는다."
                 : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말한다. nearest_shelter 는 부모님 댁 근처의 쉼터다: "
-                + "'부모님 댁에서 걸어서 약 N분인 (이름)이 (마감 시각)까지 열어요'처럼 사실로만 적는다(walk_minutes 가 없으면 걷는 시간은 빼고 적는다). "
+                + "'부모님 댁에서 걸어서 약 N분인 (이름)이/가 (마감 시각)까지 열어요'처럼(조사 이/가는 이름의 받침에 맞춘다) 사실로만 적는다(walk_minutes 가 없으면 걷는 시간은 빼고 적는다). "
                 + "읽는 사람(자녀)에게 쉼터를 이용하라고 하지 않는다. 부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다. '대피'라는 말은 쓰지 않는다.")
                 + " 결과는 문장만 출력한다.";
         String user = TextUtil.maskPhone(toJson(facts));
@@ -308,10 +308,22 @@ public class LlmService {
                 : useCase == LlmUseCase.MESSAGE_ESCALATION && !NOT_OPENED.matcher(result.text()).find() ? LlmFailReason.MISSING_FACT
                 : audience == RecipientType.ELDER && advice != null && !squeeze(result.text()).contains(squeeze(advice.toString())) ? LlmFailReason.MISSING_FACT
                 : result.text().contains("대피") || (audience == RecipientType.GUARDIAN && result.text().contains("이용하세요")) ? LlmFailReason.UNKNOWN_FACT
+                : wrongParticle(result.text(), shown) ? LlmFailReason.PARSE_ERROR
                 : factProblem(result.text(), shown);
         boolean factOk = formatOk && problem == null;
         Long id = record(useCase, null, caseId, runId, user, result, formatOk, formatOk ? factOk : null, problem);
         return new Exec(id, formatOk && factOk, formatOk ? result.text().trim() : null);
+    }
+
+    /** 쉼터 이름 뒤의 조사가 받침과 어긋났는가 ("행정복지센터이 열어요" — 실서버에서 나온 문장). 어긋나면 기본 문장을 쓴다 */
+    private static boolean wrongParticle(String text, List<RecommendationService.Selected> shown) {
+        for (RecommendationService.Selected shelter : shown) {
+            String wrong = TextUtil.josa(shelter.name(), "가", "이");   // 받침이 있으면 "가", 없으면 "이" 가 틀린 조사다
+            if (text.contains(shelter.name() + wrong + " ")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 견줄 때 띄어쓰기와 마침표는 무시한다 */

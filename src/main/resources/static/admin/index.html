@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207g">
+<link rel="stylesheet" href="/common.css?v=1207h">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207g"></script>
-<script src="/common.js?v=1207g"></script>
+<script src="/config.js?v=1207h"></script>
+<script src="/common.js?v=1207h"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -226,6 +226,7 @@ async function showCaseDialog(caseId, refresh) {
   showDialog(
     el('div', { class: 'row between' }, el('h2', {}, `안내 #${c.caseId} · ${c.displayName} · ${riskText(c)}`), el('button', { class: 'btn small ghost', onclick: () => dialog.close() }, '닫기')),
     el('p', { class: 'muted small' }, `${c.regionName} · 상태 ${label('caseStatus', c.caseStatus)} · 위험 버전 ${c.riskRevision} · 방식 ${c.mode === 'SHELTER' ? '쉼터 안내' : '주의 안내'} · 문자 ${when(c.sentAt)} · 열람 ${when(c.openedAt)} · 2차 ${when(c.escalatedAt)} · 종료 ${when(c.closedAt)}`),
+    caseFlow(c),
     el('h3', {}, '쉼터 추천 (F7)' + (rec ? ' — ' + label('resultCode', rec.resultCode) : '')),
     rec ? table(['순위', '쉼터', '거리', '판정', '이유', '마감'], rec.candidates.map(k => [k.rankNo ?? '-', k.shelterName, k.distanceM + 'm',
       badge(k.conditional ? '조건부 추천' : label('decision', k.decisionCode), k.conditional ? 'warn' : k.decisionCode === 'SELECTED' ? 'good' : k.decisionCode === 'UNVERIFIED' ? 'warn' : ''),
@@ -241,6 +242,35 @@ async function showCaseDialog(caseId, refresh) {
         showCaseDialog(caseId, true);
       }) }, '빠진 수신자에게 다시 보내기')),
     preview);
+}
+
+/**
+ * 안내 한 건이 어떻게 처리됐는지 한 줄로: 특보 → 추천 → 안내문 → 발송 → 열람 → 2차 알림 → 종료.
+ * 아래 표들(추천 · 발송)에 흩어져 있는 사실을 순서대로 모은 것이다. 새로 계산하는 값은 없다.
+ */
+function caseFlow(c) {
+  const rec = c.recommendation, first = c.deliveries.filter(d => d.notificationType === 'FIRST');
+  const picked = rec ? rec.candidates.filter(k => k.decisionCode === 'SELECTED') : [];
+  const dropped = rec ? rec.candidates.filter(k => k.decisionCode !== 'SELECTED') : [];
+  // 빠진 이유를 많은 순으로 두 가지만
+  const why = {};
+  dropped.forEach(k => (k.reasonCodes || '').split(',').filter(Boolean).forEach(r => { why[r] = (why[r] || 0) + 1; }));
+  const topWhy = Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([r, n]) => label('reason', r) + ' ' + n).join(' · ');
+  const origin = type => { const d = first.find(x => x.recipientType === type); return d ? label('origin', d.messageOrigin) : '-'; };
+  const guardians = first.filter(d => d.recipientType === 'GUARDIAN').length;
+  const sent = c.deliveries.filter(d => d.statusCode === 'SENT').length;
+  const step = (title, main, sub, tone) => el('li', { class: 'flow-step ' + (tone || '') }, el('span', { class: 'flow-title' }, title), el('b', {}, main), sub ? el('span', { class: 'small muted' }, sub) : null);
+  return el('ol', { class: 'flow', 'aria-label': '이 안내가 처리된 순서' },
+    step('① 특보', riskText(c), c.regionName + ' · 버전 ' + c.riskRevision, 'done'),
+    c.mode !== 'SHELTER' ? step('② 추천', '쉼터 추천 없음', '미세먼지는 주의 안내만', 'done')
+      : !rec ? step('② 추천', '실행 안 함', '집 위치가 없음', 'warn')
+      : step('② 추천', picked.length ? (picked[0].conditional ? '조건부 ' : '') + picked.length + '곳 선정' : '선정 0곳',
+          '후보 ' + rec.candidates.length + '곳 중 ' + dropped.length + '곳 제외' + (topWhy ? ' (' + topWhy + ' …)' : ''), picked.length ? (picked[0].conditional ? 'warn' : 'done') : 'warn'),
+    step('③ 안내문', '부모님 ' + origin('ELDER'), '보호자 ' + origin('GUARDIAN') + (picked[0]?.conditional ? ' · 조건부라 기본 문장 고정' : ''), first.length ? 'done' : ''),
+    step('④ 발송', c.sentAt ? when(c.sentAt) : '아직', '부모님 1 + 보호자 ' + guardians + '명 · 성공 ' + sent + '/' + c.deliveries.length + '건', c.sentAt ? 'done' : ''),
+    step('⑤ 열람', c.openedAt ? when(c.openedAt) : '아직 안 여심', c.openedAt ? '부모님이 링크를 여심' : '', c.openedAt ? 'done' : (c.closedAt ? '' : 'warn')),
+    step('⑥ 2차 알림', c.escalatedAt ? when(c.escalatedAt) : '없음', c.escalatedAt ? '30분 미열람 → 보호자에게' : (c.openedAt ? '열람해서 필요 없음' : ''), c.escalatedAt ? 'warn' : ''),
+    step('⑦ 종료', c.closedAt ? when(c.closedAt) : '진행 중', c.closeReason ? label('closeReason', c.closeReason) : '', c.closedAt ? 'done' : ''));
 }
 
 /**

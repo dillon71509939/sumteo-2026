@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1207g">
+<link rel="stylesheet" href="/common.css?v=1207h">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207g"></script>
-<script src="/common.js?v=1207g"></script>
+<script src="/config.js?v=1207h"></script>
+<script src="/common.js?v=1207h"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -572,13 +572,16 @@ async function showSettings() {
   const tokenIn = el('input', { placeholder: 'FCM 기기 토큰' });
   view.append(el('h1', {}, '설정'),
     el('section', { class: 'card stack' }, el('h2', {}, '내 계정'), el('p', {}, me.displayName + ' (' + me.loginId + ')'), el('p', { class: 'muted' }, me.phone || '전화번호 없음')),
-    el('section', { class: 'card stack' }, el('h2', {}, '앱 알림'),
-      el('p', {}, '기기 토큰: ', el('span', { class: 'badge ' + (me.hasPushToken ? 'good' : '') }, me.hasPushToken ? '등록됨' : '없음')),
-      el('p', { class: 'small muted' }, '휴대폰 앱을 설치하면 앱이 기기 토큰을 자동으로 등록합니다. 이 화면(웹)에서는 시험용으로 직접 넣을 수 있어요. 토큰이 없으면 시연 모드에서는 모의 발송으로 기록됩니다.'),
+    el('section', { class: 'card stack' }, el('h2', {}, '알림 받는 방법'),
+      el('p', {}, '부모님 댁 지역에 특보가 나면 이 화면의 "부모님" · "안내 내역"에서 바로 확인할 수 있어요.'),
+      el('p', { class: 'small muted' }, '휴대폰 앱 알림: ', el('span', { class: 'badge ' + (me.hasPushToken ? 'good' : '') }, me.hasPushToken ? '연결됨' : '연결 안 됨'))),
+    // 기기 토큰을 손으로 넣는 칸은 개발 · 시험용이라 접어 둔다 (앱을 설치하면 앱이 알아서 등록한다)
+    el('details', { class: 'card' }, el('summary', {}, el('b', {}, '개발자용 — 앱 알림 기기 토큰 직접 넣기')), el('div', { class: 'stack', style: 'margin-top:12px' },
+      el('p', { class: 'small muted' }, '휴대폰 앱을 설치하면 앱이 기기 토큰을 자동으로 등록합니다. 이 칸은 시험용입니다. 토큰이 없으면 시연 모드에서는 모의 발송으로 기록됩니다.'),
       tokenIn,
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: ev => run(ev.target, async () => { await api('PUT', '/users/me/push-token', { pushToken: tokenIn.value.trim() }); toast('저장했어요.'); route(); }) }, '토큰 저장'),
-        me.hasPushToken ? el('button', { class: 'btn small ghost', onclick: ev => run(ev.target, async () => { await api('PUT', '/users/me/push-token', { pushToken: '' }); toast('삭제했어요.'); route(); }) }, '토큰 삭제') : null)),
+        me.hasPushToken ? el('button', { class: 'btn small ghost', onclick: ev => run(ev.target, async () => { await api('PUT', '/users/me/push-token', { pushToken: '' }); toast('삭제했어요.'); route(); }) }, '토큰 삭제') : null))),
     el('button', { class: 'btn danger block', onclick: async () => { try { await api('POST', '/auth/logout'); } catch (e) { /* 이미 만료돼도 로그아웃은 진행 */ } TOKENS.clear(); go('#/login'); } }, '로그아웃'));
 }
 

@@ -326,3 +326,10 @@ dialog .body { padding: 20px; }
 .legend-dot.maybe { background: rgba(201, 122, 16, .3); border-color: #c97a10; }
 
 h1, h2, h3, .name { word-break: keep-all; overflow-wrap: anywhere; }   /* 한글 제목이 낱말 중간에서 끊기지 않게 */
+
+/* 안내 한 건의 처리 순서 (관리자 상세) */
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.flow-step { display: grid; gap: 2px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.flow-step.done { border-top-color: var(--brand); }
+.flow-step.warn { border-top-color: var(--warn); background: var(--warn-soft); }
+.flow-title { font-size: 12px; font-weight: 700; color: var(--muted, #5b6675); }

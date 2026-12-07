@@ -13,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "쉼터 (Shelter)", description = "쉼터 조회 · 비고 해석 — API 명세서 23~25")
+@Tag(name = "쉼터 (Shelter)", description = "쉼터 조회 · 비고 해석 — API 명세서 23~25 + 쉼터 수 · 지도용 위치 · 비고 전체 다시 읽기(제출 뒤 추가)")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/shelters")
@@ -34,7 +34,7 @@ public class ShelterController {
         return ResponseUtil.SUCCESS(shelterService.findAllShelter(regionId, type, q, sort, page, closure));
     }
 
-    @Operation(summary = "쉼터 수 (쪽 넘김용)", description = "목록과 같은 조건(regionId · type · q)에 맞는 쉼터 수와 한 쪽의 크기")
+    @Operation(summary = "쉼터 수 (쪽 넘김용)", description = "목록과 같은 조건(regionId · type · q · closure)에 맞는 쉼터 수와 한 쪽의 크기")
     @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { total, size }")})
     @GetMapping("/count")
     public ResponseEntity<?> countShelter(@RequestParam(required = false) Long regionId,

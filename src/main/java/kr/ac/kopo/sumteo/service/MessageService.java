@@ -57,7 +57,7 @@ public class MessageService {
     @Value("${sumteo.app-base-url}")
     private String appBaseUrl;
     @Value("${sumteo.guidance.escalate-minutes}")
-    private int escalateMinutes;   // 2차 알림 문장에 "30분 동안"이라고 적을 때 쓰는 값 (설정을 바꾸면 문장도 따라간다)
+    private int escalateMinutes;   // 2차 알림 문장에 "○분 동안"이라고 적을 때 쓰는 값 (설정을 바꾸면 문장도 따라간다)
 
     public String webLink(String token) {
         return appBaseUrl.replaceAll("/$", "") + "/w/" + token;
@@ -65,7 +65,7 @@ public class MessageService {
 
     /**
      * @param audience ELDER(부모님 문자) / GUARDIAN(자녀 알림)
-     * @param type     FIRST(1차) / ESCALATION(30분 미열람 2차) / LIFTED(해제)
+     * @param type     FIRST(1차) / ESCALATION(미열람 2차) / LIFTED(해제)
      */
     public Message compose(Facts input, RecipientType audience, NotificationType type) {
         Facts facts = audience == RecipientType.GUARDIAN && type == NotificationType.FIRST ? withWalk(input) : input;

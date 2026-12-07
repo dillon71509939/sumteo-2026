@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "관리자 (Admin)", description = "요약 지표 · LLM 기록 검토 · 연결 승인 (ADMIN) — API 명세서 44~47")
+@Tag(name = "관리자 (Admin)", description = "요약 지표 · LLM 기록 검토 · 연결 승인 (ADMIN) — API 명세서 44~47 + 사용자 목록 · 수정 · 삭제(제출 뒤 추가)")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/admin")

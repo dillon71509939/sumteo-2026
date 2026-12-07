@@ -367,7 +367,7 @@ public class SourceRecordService {
 
     /**
      * 이용 자격 (F7 "회원제 아님"). 시설 유형·이름에 든 낱말로 판단한다.
-     * 경로당·노인정·회원 → MEMBER_ONLY(추천 제외) / 관공서·도서관·은행 등 누구나 들어가는 곳 → OPEN / 그 밖 → UNKNOWN(추천 시 미확인)
+     * 경로당·노인정·회원 → MEMBER_ONLY(바로 추천에서 제외, 다른 곳이 없을 때만 조건부 안내) / 관공서·도서관·은행 등 누구나 들어가는 곳 → OPEN / 그 밖 → UNKNOWN(추천 시 미확인)
      */
     private static EligibilityCode eligibility(String facilityType, String name) {
         String text = (facilityType == null ? "" : facilityType) + " " + (name == null ? "" : name);

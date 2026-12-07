@@ -44,9 +44,11 @@ public class ShelterService {
     @Value("${sumteo.recommend.radius-m}")
     private int radiusM;
 
-    /** 24. 쉼터 목록 (앞에서 300곳). 조건은 없으면 무시. sort: region · hours · capacity · 그 밖은 최근 등록순 */
-    /** page 를 주면 한 쪽에 100곳씩 그 쪽을(1부터), 안 주면 전처럼 앞에서 300곳을 돌려준다 */
-    /** closure = true 면 비고에 휴관·미운영이 적혀 운영시간을 달리 보는 곳만, 그리고 줄마다 그 내용(closureNote)을 붙인다 */
+    /**
+     * 24. 쉼터 목록. 조건은 없으면 무시. sort: region · hours · capacity · 그 밖은 최근 등록순.
+     * page 를 주면 한 쪽에 100곳씩 그 쪽을(1부터), 안 주면 앞에서 300곳을 돌려준다.
+     * closure = true 면 비고에 휴관·미운영이 적혀 운영시간을 달리 보는 곳만, 그리고 줄마다 그 내용(closureNote)을 붙인다.
+     */
     public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort, Integer page, boolean closure) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
         PageRequest pageRequest = page == null ? PageRequest.of(0, 300) : PageRequest.of(Math.max(page, 1) - 1, PAGE_SIZE);

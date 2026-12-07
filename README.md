@@ -163,7 +163,7 @@ docs/      00_먼저_읽기 ~ 08_협업_규칙과_역할 (번호 순서대로)
 `application.yml` 의 `sumteo:` 아래. 값은 `.env` 에 넣습니다.
 
 - **LLM**: `LLM_BASE_URL` · `LLM_API_KEY` (OpenAI 호환). 비우면 ① 열 이름은 사전만, ② 비고는 규칙만, ③ 안내문은 기본 문장.
-- **공공데이터포털 키**: `DATA_GO_KR_KEY` (Encoding · Decoding 어느 쪽이든). 비우면 CSV 올리기·관리자 발효로만. 조회 → 발효 → 해제의 길은 응답을 흉내 낸 가짜 서버로 확인했고, **실제 응답으로는 검증하지 못했습니다.**
+- **공공데이터포털 키**: `DATA_GO_KR_KEY` (Encoding · Decoding 어느 쪽이든). 비우면 CSV 올리기·관리자 발효로만. 기상특보 · 대기질은 실제 인증키로 호출해 확인했고, 조회 → 발효 → 해제의 길 전체는 자동 점검에서 응답을 흉내 낸 가짜 서버로 확인합니다.
 - **FCM**: `sumteo.sender.fcm-service-account-file`. 보호자 앱이 아직 웹앱이라 시연은 MOCK 또는 EMAIL.
 - **카카오**: 지도와 주소 검색은 `static/config.js` 의 JavaScript 키, 걸어가는 길 계산은 `.env` 의 `KAKAO_REST_KEY`. REST 키를 비우면 도보 시간을 직선거리로 어림합니다.
 - **region 표**: 제물포구·영종구·검단구 행정코드, 특보구역 코드, 측정소 이름은 시드에 임시값.

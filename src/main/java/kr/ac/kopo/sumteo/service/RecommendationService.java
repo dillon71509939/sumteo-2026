@@ -148,7 +148,7 @@ public class RecommendationService {
         LocalDateTime now = now();
         ShelterType shelterType = riskType == RiskType.COLD ? ShelterType.COLD : ShelterType.HEAT;
 
-        // ① 후보마다 판정. 인천 범위라 수백 곳 → 전부 읽어 자바에서 거리를 잰다 (계산은 반올림 전 좌표로 — 규칙 9)
+        // ① 후보마다 판정. 인천 범위라 한 종류에 천여 곳 → 전부 읽어 자바에서 거리를 잰다 (계산은 반올림 전 좌표로 — 규칙 9)
         List<Evaluation> evaluations = new ArrayList<>();
         for (Shelter shelter : shelterRepository.findByActiveTrueAndShelterType(shelterType)) {
             int distance = GeoUtil.distanceM(lat, lng, shelter.getLatitude().doubleValue(), shelter.getLongitude().doubleValue());

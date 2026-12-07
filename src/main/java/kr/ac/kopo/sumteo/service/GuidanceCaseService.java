@@ -43,12 +43,12 @@ import java.util.List;
  *
  *   CREATED ──(부모님 문자 접수)──▶ SENT ──(링크 열람)──▶ OPENED
  *                                   │
- *                                   └──(30분 미열람)──▶ ESCALATED      어느 상태에서든 종료 사유가 생기면 ──▶ CLOSED
+ *                                   └──(미열람, 기본 30분)──▶ ESCALATED      어느 상태에서든 종료 사유가 생기면 ──▶ CLOSED
  *
  * 이 클래스의 메서드 하나 = 트랜잭션 하나 = "안내 1건을 한 단계 진행" 이다.
  *   createCases        F6   특보 → 대상 부모님마다 안내 1건
  *   prepareFirst       F7   1차 안내 준비: 받을 사람 + 쉼터 추천
- *   prepareEscalation  F12  30분 미열람 2차 알림 준비: 받을 보호자
+ *   prepareEscalation  F12  미열람 2차 알림 준비: 받을 보호자
  *   prepareLifted      F9   해제: 대기 알림 취소 + 안내 닫기 + 해제 안내를 받을 사람
  *   enqueue            F10  준비된 것 + 다 만든 문장 → 발송 작업 저장
  *   resetForUpgrade    F9   격상 → 같은 안내를 처음 상태로
@@ -180,7 +180,7 @@ public class GuidanceCaseService {
                 facts(guidanceCase, runId, selected, token), recipients);
     }
 
-    /** F12 대상: 문자가 접수된 지 30분이 지났는데 아직 열지 않은 안내 번호들 */
+    /** F12 대상: 문자가 접수된 지 기준 시간(설정 escalate-minutes, 기본 30분)이 지났는데 아직 열지 않은 안내 번호들 */
     public List<Long> findEscalationTargetIds() {
         return guidanceCaseRepository.findEscalationTargetIds(LocalDateTime.now().minusMinutes(escalateMinutes));
     }
@@ -300,7 +300,7 @@ public class GuidanceCaseService {
     /**
      * 격상: 새 안내를 만들지 않고 "같은 건을 다시 평가"한다.
      * 이전 버전의 대기 알림은 취소하고(이미 나간 이력은 그대로), 특보 버전을 올리고 CREATED 로 되돌린다
-     * → 새 문자가 접수되는 순간부터 30분을 다시 잰다.
+     * → 새 문자가 접수되는 순간부터 2차 알림까지의 시간을 다시 잰다.
      */
     @Transactional
     public void resetForUpgrade(Long caseId) {

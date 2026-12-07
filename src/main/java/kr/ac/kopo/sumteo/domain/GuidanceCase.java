@@ -51,7 +51,7 @@ public class GuidanceCase extends BaseCreatedEntity {
     private GuidanceMode mode;
 
     @Column(name = "sent_at")
-    private LocalDateTime sentAt;        // 부모님 1차 문자가 접수된 시각. 여기서부터 30분을 잰다 (규칙 3)
+    private LocalDateTime sentAt;        // 부모님 1차 문자가 접수된 시각. 여기서부터 2차 알림까지의 시간을 잰다 (규칙 3)
 
     @Column(name = "opened_at")
     private LocalDateTime openedAt;      // 부모님이 링크를 처음 연 시각

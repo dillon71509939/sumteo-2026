@@ -14,7 +14,7 @@ spring:
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
-      maximum-pool-size: 5        # 배포 서버의 메모리 상한(팀 전체 900MB)에 맞춰 DB 연결을 적게 잡는다
+      maximum-pool-size: 5        # 배포 서버(NAS)의 메모리가 작아서 DB 연결을 적게 잡는다
   web:
     resources:
       cache:

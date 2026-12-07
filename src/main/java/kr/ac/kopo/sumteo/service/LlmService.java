@@ -288,24 +288,35 @@ public class LlmService {
                                Map<String, Object> facts, List<RecommendationService.Selected> shown) {
         String system = "너는 폭염·한파·미세먼지 안내문을 쓰는 도우미다. 주어진 사실(JSON)만 사용하고 새로운 장소·시각·수치를 절대 만들지 마라. "
                 + (audience == RecipientType.ELDER
-                ? "어르신용: 존댓말, 2~3문장, 90자 이내. nearest_shelter 가 있으면 그 이름과 마감 시각을 그대로 적고, "
-                + "more_count 가 있으면 '그 밖에 N곳이 더 있어요'라고만 덧붙인다(다른 쉼터 이름은 쓰지 않는다). 마지막에 '지도 보기 ▶' 를 둔다."
+                ? "어르신용: 존댓말, 3~4문장, 120자 이내. 무슨 특보인지 말하고, nearest_shelter 가 있으면 '집 가까이 (이름)이 (마감 시각)까지 열어요'처럼 "
+                + "이름과 마감 시각을 그대로 적는다. more_count 가 있으면 '그 밖에 N곳이 더 있어요'라고만 덧붙인다(다른 쉼터 이름은 쓰지 않는다). "
+                + "advice 의 문장을 글자 그대로 넣는다. '대피'라는 말은 쓰지 않는다. 마지막에 '지도 보기 ▶' 만 둔다(지도를 보라는 말을 따로 쓰지 않는다)."
                 : useCase == LlmUseCase.MESSAGE_ESCALATION
                 ? "자녀용 2차 알림: 2문장, 100자 이내. 부모님이 안내 문자를 아직 '열지 않으셨다'는 것을 반드시 그 말로 적고, 확인 전화를 권한다. "
                 + "'문자가 함께 갔다'는 말은 쓰지 않는다."
-                : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말하고, nearest_shelter 가 있으면 그 이름과 마감 시각을 그대로 적고 "
-                + "walk_minutes 가 있으면 '걸어서 약 N분'이라고 적는다. 부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다. '대피'라는 말은 쓰지 않는다.")
+                : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말한다. nearest_shelter 는 부모님 댁 근처의 쉼터다: "
+                + "'부모님 댁에서 걸어서 약 N분인 (이름)이 (마감 시각)까지 열어요'처럼 사실로만 적는다(walk_minutes 가 없으면 걷는 시간은 빼고 적는다). "
+                + "읽는 사람(자녀)에게 쉼터를 이용하라고 하지 않는다. 부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다. '대피'라는 말은 쓰지 않는다.")
                 + " 결과는 문장만 출력한다.";
         String user = TextUtil.maskPhone(toJson(facts));
         LlmClient.Result result = llmClient.complete(system, user);
 
         boolean formatOk = result.ok() && result.text() != null && !result.text().isBlank() && result.text().length() <= 300;
+        // 꼭 있어야 하는 말: 2차 알림의 "열지 않으셨다", 부모님 문자의 행동요령(advice). 쓰면 안 되는 말: 더위·추위 쉼터에 "대피", 자녀에게 "이용하세요"
+        Object advice = facts.get("advice");
         LlmFailReason problem = !formatOk ? null
                 : useCase == LlmUseCase.MESSAGE_ESCALATION && !NOT_OPENED.matcher(result.text()).find() ? LlmFailReason.MISSING_FACT
+                : audience == RecipientType.ELDER && advice != null && !squeeze(result.text()).contains(squeeze(advice.toString())) ? LlmFailReason.MISSING_FACT
+                : result.text().contains("대피") || (audience == RecipientType.GUARDIAN && result.text().contains("이용하세요")) ? LlmFailReason.UNKNOWN_FACT
                 : factProblem(result.text(), shown);
         boolean factOk = formatOk && problem == null;
         Long id = record(useCase, null, caseId, runId, user, result, formatOk, formatOk ? factOk : null, problem);
         return new Exec(id, formatOk && factOk, formatOk ? result.text().trim() : null);
+    }
+
+    /** 견줄 때 띄어쓰기와 마침표는 무시한다 */
+    private static String squeeze(String text) {
+        return text.replaceAll("[\\s.]", "");
     }
 
     /**

@@ -52,7 +52,7 @@ async function api(method, path, body, retried) {
   }
   // 실패 응답: {status:"ERROR", code:404, data:{code:"NOT_FOUND_ELDER", ko, en, detail}}
   const d = (json && json.data) || {};
-  const err = new Error((d.ko || '요청을 처리하지 못했습니다.') + (d.detail && d.code === 'INVALID_REQUEST' ? ' (' + d.detail + ')' : ''));
+  const err = new Error((d.ko || '요청을 처리하지 못했습니다.') + (d.detail && d.code === 'INVALID_REQUEST' ? ' (' + String(d.detail).replace(/^[A-Za-z0-9_.\[\]]+:\s*/, '') + ')' : ''));
   err.code = code;
   if (tokenProblem) { TOKENS.clear(); if (window.onSessionExpired) window.onSessionExpired(); }
   throw err;

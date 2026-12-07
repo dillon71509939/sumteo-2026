@@ -300,6 +300,7 @@ public class SumteoCheck {
         expect(call("GET", "/recommendations/" + runId, g1Token, null), 200, "\"locationSource\":\"REGISTERED\"", "추천 기록 조회");
         expect(call("GET", "/recommendations/" + runId, daughterToken, null), 403, "FORBIDDEN_ACCESS", "남의 추천 기록 → 403");
         expect(call("POST", "/recommendations", g1Token, "{\"elderId\":" + elderId + ",\"riskType\":\"PM\"}"), 400, "NO_SHELTER_FOR_RISK_TYPE", "미세먼지는 쉼터 추천 없음 → 400");
+        expect(call("GET", "/recommendations/coverage?elderId=" + elderId, g1Token, null), 200, "\"heat\":{\"direct\":", "댁 근처 안내 가능 쉼터 (평소 확인용: 바로 · 조건부 · 가장 가까운 곳)");
         // 경로당 옆 → 바로 추천할 곳이 없는 때에는 조건부 안내가 나온다
         Res nearElderly = call("POST", "/recommendations", g1Token, "{\"elderId\":" + elderId + ",\"riskType\":\"HEAT\",\"lat\":37.5080,\"lng\":126.7225}");
         expect(nearElderly, 200, "\"runId\"", "경로당 옆에서 추천 미리보기");

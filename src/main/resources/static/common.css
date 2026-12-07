@@ -254,6 +254,9 @@ dialog .body { padding: 20px; }
 .family-times dd { margin: 1px 0 0; font-weight: 650; font-size: 15px; font-variant-numeric: tabular-nums; }
 .family-actions { gap: 16px; }
 .family-note { color: #804312; font-size: 14px; }
+.coverage-note { gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; }
+.coverage-note:empty { display: none; }
+.coverage-note p { margin: 0; word-break: keep-all; }
 .text-action { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 650; }
 .family-heading .text-action { font-size: 14px; }
 .family-link { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 17px 20px; color: var(--brand-dark); font-weight: 650; background: white; border: 1px solid var(--line); border-radius: 13px; text-decoration: none; word-break: keep-all; }

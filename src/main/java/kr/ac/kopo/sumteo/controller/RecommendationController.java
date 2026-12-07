@@ -26,6 +26,17 @@ public class RecommendationController {
     private final RecommendationService recommendationService;
     private final WalkRouteService walkRouteService;
 
+    @Operation(summary = "댁 근처 안내 가능 쉼터 (평소 확인용)", description = "부모님 집 위치에서 걸어갈 거리 안에, 특보가 나면 안내할 수 있는 무더위 · 한파 쉼터가 몇 곳인지. 바로 추천(direct) / 조건부(conditional) / 가장 가까운 곳. 추천 기록은 남기지 않습니다")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "data: { located, radiusM, heat: { direct, conditional, nearestName, nearestDistanceM }, cold: { … } }"),
+            @ApiResponse(responseCode = "403", description = "PERMISSION_DENIED (연결되지 않은 부모님)"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND_ELDER")
+    })
+    @GetMapping("/coverage")
+    public ResponseEntity<?> findCoverage(@AuthenticationPrincipal JwtPrincipal loginUser, @RequestParam Long elderId) {
+        return ResponseUtil.SUCCESS(recommendationService.findCoverage(loginUser, elderId));
+    }
+
     @Operation(summary = "쉼터 추천 미리보기", description = "지금 시각 기준으로 추천을 돌려 봅니다. 좌표를 비우면 등록된 집 위치를 씁니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "data: { runId, resultCode, candidates: [ … ] }"),

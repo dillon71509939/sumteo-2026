@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1207f">
+<link rel="stylesheet" href="/common.css?v=1207g">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207f"></script>
-<script src="/common.js?v=1207f"></script>
+<script src="/config.js?v=1207g"></script>
+<script src="/common.js?v=1207g"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -279,10 +279,33 @@ function showHome([links, cases]) {
       active && el('div', { class: 'row family-actions' },
           needsCall && phone && el('a', { class: 'btn', href: 'tel:' + phone }, '전화하기'),
           caseLink || el('a', { class: 'text-action', href: '#/cases' }, '안내 내역 보기 ›')),
+      active && l.registeredLat !== null && coverageLine(l.elderId),
       active && !l.consentSms && el('p', { class: 'family-note' }, '문자 안내를 받으려면 부모님 정보에서 수신 동의를 확인해 주세요.'),
       active && l.registeredLat === null && el('p', { class: 'family-note' }, '쉼터를 추천받으려면 부모님 정보에 집 위치를 등록해 주세요.')));
   }
   view.append(el('a', { class: 'family-link', href: '#/link' }, '가족이 등록한 부모님 연결 요청', el('i', { class: 'chevron', 'aria-hidden': 'true' })));
+}
+
+/**
+ * 특보가 없는 날에도 보여 주는 한 줄: 부모님 댁 근처에 "특보가 나면 안내할 수 있는 쉼터"가 얼마나 있는가.
+ * 카드가 먼저 그려지고 이 줄은 뒤따라 채워진다 (못 받아오면 조용히 비워 둔다 — 없어도 화면은 쓸 수 있다).
+ */
+function coverageLine(elderId) {
+  const badge = (text, tone) => el('span', { class: 'badge ' + tone }, text);
+  const box = el('div', { class: 'coverage-note stack' });
+  api('GET', '/recommendations/coverage?elderId=' + elderId).then(c => {
+    if (!c.located) return;
+    const line = (name, k) => {
+      const where = k.nearestName ? ` 가장 가까운 곳은 ${k.nearestName} (걸어서 약 ${walkMinutes(k.nearestDistanceM)}분).` : '';
+      if (k.direct) return el('p', {}, el('b', {}, name + ' '), badge('바로 안내 ' + k.direct + '곳', 'good'), k.conditional ? ' 조건부 ' + k.conditional + '곳.' : '', where);
+      if (k.conditional) return el('p', {}, el('b', {}, name + ' '), badge('조건부 안내 ' + k.conditional + '곳', 'warn'),
+        ' 여는 시간이 확인되지 않았거나 회원제인 곳뿐이에요.' + where);
+      return el('p', {}, el('b', {}, name + ' '), badge('안내할 곳 없음', 'bad'), ' 특보가 나면 전화로 직접 챙겨 주세요.');
+    };
+    box.replaceChildren(el('p', { class: 'small muted' }, `댁에서 걸어서 ${walkMinutes(c.radiusM)}분(${c.radiusM}m) 안 · 특보가 나면 여기서 골라 안내해요`),
+      line('무더위쉼터', c.heat), line('한파쉼터', c.cold));
+  }).catch(() => {});
+  return box;
 }
 
 // ================================================================ 부모님 등록 (API 7, 14)

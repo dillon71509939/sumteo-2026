@@ -1,5 +1,7 @@
 package kr.ac.kopo.sumteo.service;
 
+import kr.ac.kopo.sumteo.dto.recommendation.FindCoverageResponseDto;
+import kr.ac.kopo.sumteo.constant.HoursStatus;
 import kr.ac.kopo.sumteo.constant.CoordinateStatus;
 import kr.ac.kopo.sumteo.constant.DecisionCode;
 import kr.ac.kopo.sumteo.constant.EligibilityCode;
@@ -329,6 +331,54 @@ public class RecommendationService {
         Result result = run(elder.getElderId(), null, elder.getRegion().getRegionId(), RequestSource.WEB, locationSource,
                 lat, lng, null, null, riskType, false);
         return new CreateRecommendationResponseDto(result.run().getRunId(), result.run().getResultCode(), candidatesOf(result.run()));
+    }
+
+    /**
+     * 부모님 댁 근처에 안내할 수 있는 쉼터가 평소에 얼마나 있는가 (보호자 첫 화면).
+     * 추천 판정(evaluate)에서 "지금 열려 있는가"만 뺀 것이다 — 시각과 상관없는 조건(거리 · 좌표 · 이용 대상 · 운영시간을 아는가)만 본다.
+     * 추천 기록(recommendation_run)은 남기지 않는다.
+     */
+    public FindCoverageResponseDto findCoverage(JwtPrincipal loginUser, Long elderId) {
+        careLinkService.checkAccess(loginUser, elderId);
+        ElderProfile elder = elderProfileRepository.findById(elderId).orElseThrow(() -> new ElderException(ErrorCode.NOT_FOUND_ELDER));
+        if (!elder.hasLocation()) {
+            return new FindCoverageResponseDto(false, radiusM, null, null);
+        }
+        double lat = elder.getRegisteredLat().doubleValue(), lng = elder.getRegisteredLng().doubleValue();
+        return new FindCoverageResponseDto(true, radiusM, coverageOf(ShelterType.HEAT, lat, lng), coverageOf(ShelterType.COLD, lat, lng));
+    }
+
+    private FindCoverageResponseDto.Kind coverageOf(ShelterType shelterType, double lat, double lng) {
+        int direct = 0, conditional = 0;
+        Shelter nearestDirect = null, nearestConditional = null;
+        int nearestDirectM = Integer.MAX_VALUE, nearestConditionalM = Integer.MAX_VALUE;
+        for (Shelter shelter : shelterRepository.findByActiveTrueAndShelterType(shelterType)) {
+            if (shelter.getCoordinateStatus() == CoordinateStatus.SUSPECT) {
+                continue;
+            }
+            int distance = GeoUtil.distanceM(lat, lng, shelter.getLatitude().doubleValue(), shelter.getLongitude().doubleValue());
+            if (distance > radiusM) {
+                continue;
+            }
+            boolean open = shelter.getEligibilityCode() == EligibilityCode.OPEN;
+            boolean hoursKnown = shelter.getHoursStatus() != HoursStatus.UNKNOWN;
+            if (open && hoursKnown) {
+                direct++;
+                if (distance < nearestDirectM) {
+                    nearestDirectM = distance;
+                    nearestDirect = shelter;
+                }
+            } else if (open || shelter.getEligibilityCode() == EligibilityCode.MEMBER_ONLY) {
+                conditional++;
+                if (distance < nearestConditionalM) {
+                    nearestConditionalM = distance;
+                    nearestConditional = shelter;
+                }
+            }
+        }
+        Shelter nearest = nearestDirect != null ? nearestDirect : nearestConditional;
+        return new FindCoverageResponseDto.Kind(direct, conditional, nearest == null ? null : nearest.getShelterName(),
+                nearest == null ? null : (nearestDirect != null ? nearestDirectM : nearestConditionalM));
     }
 
     public FindOneRecommendationResponseDto findOne(JwtPrincipal loginUser, Long runId) {

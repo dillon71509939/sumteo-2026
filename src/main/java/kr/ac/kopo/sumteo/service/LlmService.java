@@ -286,16 +286,18 @@ public class LlmService {
      */
     public Exec composeMessage(Long caseId, Long runId, LlmUseCase useCase, RecipientType audience,
                                Map<String, Object> facts, List<RecommendationService.Selected> shown) {
+        // 조사를 LLM 에게 고르게 하면 "센터이" 나 "센터이/가" 가 나온다(둘 다 실서버에서 나옴). 받침은 서버가 보고 조사까지 붙여서 준다
+        String subject = shown.isEmpty() ? "(이름)" : shown.get(0).name() + TextUtil.josa(shown.get(0).name(), "이", "가");
         String system = "너는 폭염·한파·미세먼지 안내문을 쓰는 도우미다. 주어진 사실(JSON)만 사용하고 새로운 장소·시각·수치를 절대 만들지 마라. "
                 + (audience == RecipientType.ELDER
-                ? "어르신용: 존댓말, 3~4문장, 120자 이내. 무슨 특보인지 말하고, nearest_shelter 가 있으면 '집 가까이 (이름)이/가 (마감 시각)까지 열어요'처럼(조사 이/가는 이름의 받침에 맞춘다) "
+                ? "어르신용: 존댓말, 3~4문장, 120자 이내. 무슨 특보인지 말하고, nearest_shelter 가 있으면 '집 가까이 " + subject + " (마감 시각)까지 열어요'처럼 "
                 + "이름과 마감 시각을 그대로 적는다. more_count 가 있으면 '그 밖에 N곳이 더 있어요'라고만 덧붙인다(다른 쉼터 이름은 쓰지 않는다). "
                 + "advice 의 문장을 글자 그대로 넣는다. '대피'라는 말은 쓰지 않는다. 마지막에 '지도 보기 ▶' 만 둔다(지도를 보라는 말을 따로 쓰지 않는다)."
                 : useCase == LlmUseCase.MESSAGE_ESCALATION
                 ? "자녀용 2차 알림: 2문장, 100자 이내. 부모님이 안내 문자를 아직 '열지 않으셨다'는 것을 반드시 그 말로 적고, 확인 전화를 권한다. "
                 + "'문자가 함께 갔다'는 말은 쓰지 않는다."
                 : "자녀용: 2~3문장, 120자 이내. 어느 지역에 무슨 특보인지 말한다. nearest_shelter 는 부모님 댁 근처의 쉼터다: "
-                + "'부모님 댁에서 걸어서 약 N분인 (이름)이/가 (마감 시각)까지 열어요'처럼(조사 이/가는 이름의 받침에 맞춘다) 사실로만 적는다(walk_minutes 가 없으면 걷는 시간은 빼고 적는다). "
+                + "'부모님 댁에서 걸어서 약 N분인 " + subject + " (마감 시각)까지 열어요'처럼 사실로만 적는다(walk_minutes 가 없으면 걷는 시간은 빼고 적는다). "
                 + "읽는 사람(자녀)에게 쉼터를 이용하라고 하지 않는다. 부모님께 문자가 함께 갔음을 알리고 확인 전화를 권한다. '대피'라는 말은 쓰지 않는다.")
                 + " 결과는 문장만 출력한다.";
         String user = TextUtil.maskPhone(toJson(facts));
@@ -315,8 +317,11 @@ public class LlmService {
         return new Exec(id, formatOk && factOk, formatOk ? result.text().trim() : null);
     }
 
-    /** 쉼터 이름 뒤의 조사가 받침과 어긋났는가 ("행정복지센터이 열어요" — 실서버에서 나온 문장). 어긋나면 기본 문장을 쓴다 */
+    /** 쉼터 이름 뒤의 조사가 받침과 어긋났거나("행정복지센터이 열어요") 고르지 않았는가("센터이/가"). 둘 다 실서버에서 나온 문장. 걸리면 기본 문장을 쓴다 */
     private static boolean wrongParticle(String text, List<RecommendationService.Selected> shown) {
+        if (text.contains("이/가") || text.contains("은/는") || text.contains("을/를") || text.contains("(이)")) {
+            return true;   // 조사를 고르지 않고 둘 다 적은 문장 ("행정복지센터이/가 열어요")
+        }
         for (RecommendationService.Selected shelter : shown) {
             String wrong = TextUtil.josa(shelter.name(), "가", "이");   // 받침이 있으면 "가", 없으면 "이" 가 틀린 조사다
             if (text.contains(shelter.name() + wrong + " ")) {

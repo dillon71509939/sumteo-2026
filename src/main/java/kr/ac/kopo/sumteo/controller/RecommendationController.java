@@ -28,12 +28,21 @@ public class RecommendationController {
 
     @Operation(summary = "댁 근처 안내 가능 쉼터 (평소 확인용)", description = "부모님 집 위치에서 걸어갈 거리 안에, 특보가 나면 안내할 수 있는 무더위 · 한파 쉼터가 몇 곳인지. 바로 추천(direct) / 조건부(conditional) / 가장 가까운 곳. 추천 기록은 남기지 않습니다")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "data: { located, radiusM, heat: { direct, conditional, nearestName, nearestDistanceM }, cold: { … } }"),
+            @ApiResponse(responseCode = "200", description = "data: { located, radiusM, heat: { direct, conditional, nearestName, nearestDistanceM, nearestWalkMinutes }, cold: { … } }"),
             @ApiResponse(responseCode = "403", description = "PERMISSION_DENIED (연결되지 않은 부모님)"),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND_ELDER")
     })
     @GetMapping("/coverage")
     public ResponseEntity<?> findCoverage(@AuthenticationPrincipal JwtPrincipal loginUser, @RequestParam Long elderId) {
+        // 추천과 같은 기준(걷는 거리)으로 "가장 가까운 곳"을 고르려고 길 시간을 미리 받아 둔다. 한 번 받은 값은 다시 묻지 않는다
+        try {
+            double[] start = recommendationService.coverageStart(loginUser, elderId);
+            if (start != null) {
+                walkRouteService.warm(start[0], start[1], recommendationService.near(start[0], start[1], null));
+            }
+        } catch (RuntimeException e) {
+            // 권한 · 없는 부모님 같은 오류는 아래 findCoverage() 가 원래대로 응답한다
+        }
         return ResponseUtil.SUCCESS(recommendationService.findCoverage(loginUser, elderId));
     }
 

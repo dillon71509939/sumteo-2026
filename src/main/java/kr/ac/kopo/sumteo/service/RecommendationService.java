@@ -407,6 +407,13 @@ public class RecommendationService {
      * 추천 판정(evaluate)에서 "지금 열려 있는가"만 뺀 것이다 — 시각과 상관없는 조건(거리 · 좌표 · 이용 대상 · 운영시간을 아는가)만 본다.
      * 추천 기록(recommendation_run)은 남기지 않는다.
      */
+    /** 평소 카드도 추천과 같은 길 시간을 쓰도록, 컨트롤러가 미리 받아 둘 출발점(등록된 집 위치). 위치가 없으면 null */
+    public double[] coverageStart(JwtPrincipal loginUser, Long elderId) {
+        careLinkService.checkAccess(loginUser, elderId);
+        return elderProfileRepository.findById(elderId).filter(ElderProfile::hasLocation)
+                .map(e -> new double[]{e.getRegisteredLat().doubleValue(), e.getRegisteredLng().doubleValue()}).orElse(null);
+    }
+
     public FindCoverageResponseDto findCoverage(JwtPrincipal loginUser, Long elderId) {
         careLinkService.checkAccess(loginUser, elderId);
         ElderProfile elder = elderProfileRepository.findById(elderId).orElseThrow(() -> new ElderException(ErrorCode.NOT_FOUND_ELDER));
@@ -420,7 +427,7 @@ public class RecommendationService {
     private FindCoverageResponseDto.Kind coverageOf(ShelterType shelterType, double lat, double lng) {
         int direct = 0, conditional = 0;
         Shelter nearestDirect = null, nearestConditional = null;
-        int nearestDirectM = Integer.MAX_VALUE, nearestConditionalM = Integer.MAX_VALUE;
+        int nearestDirectWalk = Integer.MAX_VALUE, nearestConditionalWalk = Integer.MAX_VALUE;
         for (Shelter shelter : shelterRepository.findByActiveTrueAndShelterType(shelterType)) {
             if (shelter.getCoordinateStatus() == CoordinateStatus.SUSPECT) {
                 continue;
@@ -429,25 +436,33 @@ public class RecommendationService {
             if (distance > radiusM) {
                 continue;
             }
+            // "가장 가까운 곳"은 추천 순서와 같은 기준으로 고른다: 걷는 거리(길 거리를 받아 둔 곳은 그 값, 아니면 직선 × 1.3).
+            //   직선거리로 고르면 이 카드와 특보 때 문자가 서로 다른 쉼터를 "가장 가깝다"고 한다 (실서버: 직선 42m · 길 325m 인 곳)
+            int walk = walkRouteService.known(lat, lng, shelter.getShelterId())
+                    .map(WalkRouteService.Walk::distanceM).orElse((int) Math.round(distance * 1.3));
             boolean open = shelter.getEligibilityCode() == EligibilityCode.OPEN;
             boolean hoursKnown = shelter.getHoursStatus() != HoursStatus.UNKNOWN;
             if (open && hoursKnown) {
                 direct++;
-                if (distance < nearestDirectM) {
-                    nearestDirectM = distance;
+                if (walk < nearestDirectWalk) {
+                    nearestDirectWalk = walk;
                     nearestDirect = shelter;
                 }
             } else if (open || shelter.getEligibilityCode() == EligibilityCode.MEMBER_ONLY) {
                 conditional++;
-                if (distance < nearestConditionalM) {
-                    nearestConditionalM = distance;
+                if (walk < nearestConditionalWalk) {
+                    nearestConditionalWalk = walk;
                     nearestConditional = shelter;
                 }
             }
         }
         Shelter nearest = nearestDirect != null ? nearestDirect : nearestConditional;
-        return new FindCoverageResponseDto.Kind(direct, conditional, nearest == null ? null : nearest.getShelterName(),
-                nearest == null ? null : (nearestDirect != null ? nearestDirectM : nearestConditionalM));
+        if (nearest == null) {
+            return new FindCoverageResponseDto.Kind(direct, conditional, null, null, null);
+        }
+        int straight = GeoUtil.distanceM(lat, lng, nearest.getLatitude().doubleValue(), nearest.getLongitude().doubleValue());
+        Integer minutes = walkRouteService.known(lat, lng, nearest.getShelterId()).map(WalkRouteService.Walk::minutes).orElse(null);
+        return new FindCoverageResponseDto.Kind(direct, conditional, nearest.getShelterName(), straight, minutes);
     }
 
     public FindOneRecommendationResponseDto findOne(JwtPrincipal loginUser, Long runId) {

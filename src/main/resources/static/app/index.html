@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1207r">
+<link rel="stylesheet" href="/common.css?v=1208a">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207r"></script>
-<script src="/common.js?v=1207r"></script>
+<script src="/config.js?v=1208a"></script>
+<script src="/common.js?v=1208a"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -296,7 +296,7 @@ function coverageLine(elderId) {
   api('GET', '/recommendations/coverage?elderId=' + elderId).then(c => {
     if (!c.located) return;
     const line = (name, k) => {
-      const where = k.nearestName ? ` 가장 가까운 곳은 ${k.nearestName} (걸어서 약 ${walkMinutes(k.nearestDistanceM)}분).` : '';
+      const where = k.nearestName ? ` 가장 가까운 곳은 ${k.nearestName} (걸어서 약 ${k.nearestWalkMinutes ?? walkMinutes(k.nearestDistanceM)}분).` : '';
       if (k.direct) return el('p', {}, el('b', {}, name + ' '), badge('바로 안내 ' + k.direct + '곳', 'good'), k.conditional ? ' 조건부 ' + k.conditional + '곳.' : '', where);
       if (k.conditional) return el('p', {}, el('b', {}, name + ' '), badge('조건부 안내 ' + k.conditional + '곳', 'warn'),
         ' 여는 시간이 확인되지 않았거나 회원제인 곳뿐이에요.' + where);

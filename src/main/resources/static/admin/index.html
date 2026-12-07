@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207r">
+<link rel="stylesheet" href="/common.css?v=1208a">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207r"></script>
-<script src="/common.js?v=1207r"></script>
+<script src="/config.js?v=1208a"></script>
+<script src="/common.js?v=1208a"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -114,7 +114,7 @@ async function showDashboard() {
     el('div', { class: 'row between page-heading' }, el('div', { class: 'stack heading-copy' },
       el('h1', {}, '운영 현황'), el('p', { class: 'small muted' }, health.time + ' 기준')),
       el('div', { class: 'row heading-tools' },
-        el('span', { class: 'mode-label' }, health.demo ? '시연 모드 · 모의 발송' : '실운영 모드'),
+        el('span', { class: 'mode-label' }, health.demo ? '시연 모드' : '실운영 모드'),
         el('button', { class: 'btn ghost small', onclick: () => openTab('dashboard') }, '새로고침'))),
     el('dl', { class: 'metric-strip', 'aria-label': '운영 주요 지표' },
       metric('발효 중인 특보', d.risk.active ?? 0, '건', true),
@@ -228,7 +228,7 @@ async function showCaseDialog(caseId, refresh) {
     el('p', { class: 'muted small' }, `${c.regionName} · 상태 ${label('caseStatus', c.caseStatus)} · 위험 버전 ${c.riskRevision} · 방식 ${c.mode === 'SHELTER' ? '쉼터 안내' : '주의 안내'} · 문자 ${when(c.sentAt)} · 열람 ${when(c.openedAt)} · 2차 ${when(c.escalatedAt)} · 종료 ${when(c.closedAt)}`),
     caseFlow(c),
     el('h3', {}, '쉼터 추천 (F7)' + (rec ? ' — ' + label('resultCode', rec.resultCode) : '')),
-    rec ? table(['순위', '쉼터', '거리', '판정', '이유', '마감'], rec.candidates.map(k => [k.rankNo ?? '-', k.shelterName, k.distanceM + 'm',
+    rec ? table(['순위', '쉼터', '직선 · 걷는 길', '판정', '이유', '마감'], rec.candidates.map(k => [k.rankNo ?? '-', k.shelterName, k.distanceM + 'm' + (k.walkDistanceM ? ' · 길 ' + k.walkDistanceM + 'm' : ''),
       badge(k.conditional ? '조건부 추천' : label('decision', k.decisionCode), k.conditional ? 'warn' : k.decisionCode === 'SELECTED' ? 'good' : k.decisionCode === 'UNVERIFIED' ? 'warn' : ''),
       k.reasonCodes ? k.reasonCodes.split(',').map(r => label('reason', r)).join(' · ') : '-', hm(k.closesAt) || '-']), '후보가 없습니다.') : el('p', { class: 'muted' }, '추천을 실행하지 않았습니다 (미세먼지 주의 안내이거나 집 위치 없음).'),
     el('h3', {}, '발송 (F10)'),

@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,6 +29,10 @@ public interface SourceRecordRepository extends JpaRepository<SourceRecord, Long
             ORDER BY r.sourceRecordId DESC
             """)
     List<SourceRecord> findAllSourceRecord(@Param("status") ValidationStatus status, @Param("batchId") String batchId, Pageable pageable);
+
+    /** 그 데이터셋의 원문이 마지막으로 저장된 때 (한 번도 없으면 null). 같은 내용을 다시 받은 줄은 저장하지 않으므로 "새 원문이 들어온 마지막 때"다 */
+    @Query("SELECT MAX(r.fetchedAt) FROM SourceRecord r WHERE r.sourceName = :sourceName AND r.datasetCode = :datasetCode")
+    LocalDateTime findLastFetchedAt(@Param("sourceName") String sourceName, @Param("datasetCode") String datasetCode);
 
     /** 검사 결과별 건수 (정상 · 확인필요 · 격리) */
     @Query("""

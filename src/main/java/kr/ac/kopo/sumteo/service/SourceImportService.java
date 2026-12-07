@@ -11,6 +11,7 @@ import kr.ac.kopo.sumteo.dto.source.ImportSourceResponseDto;
 import kr.ac.kopo.sumteo.error.ErrorCode;
 import kr.ac.kopo.sumteo.error.exception.SourceException;
 import kr.ac.kopo.sumteo.repository.RegionRepository;
+import kr.ac.kopo.sumteo.repository.SourceRecordRepository;
 import kr.ac.kopo.sumteo.service.SourceRecordService.LoadResult;
 import kr.ac.kopo.sumteo.service.SourceRecordService.RawRow;
 import kr.ac.kopo.sumteo.util.ParseUtil;
@@ -46,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SourceImportService {
 
     private final SourceRecordService sourceRecordService;
+    private final SourceRecordRepository sourceRecordRepository;
     private final RegionRepository regionRepository;
     private final PublicDataClient publicDataClient;
     private final ObjectMapper objectMapper;
@@ -102,9 +104,10 @@ public class SourceImportService {
         return fetchPublic(new FetchSourceRequestDto(dataset, null, null), true);
     }
 
-    /** 마지막으로 받은 때와 결과 (무더위 · 한파 각각). 서버를 다시 켜면 비워진다 — DB 에 두지 않고 기억만 한다 */
+    /** 마지막으로 받은 때와 결과 (무더위 · 한파 각각). 결과 요약은 기억만 해서 서버를 다시 켜면 비워진다 — 그때는 DB 의 마지막 저장 시각을 보여 준다 */
     public FindFetchStatusResponseDto findFetchStatus() {
-        return new FindFetchStatusResponseDto(shelterCron, lastFetch.get("heat"), lastFetch.get("cold"));
+        return new FindFetchStatusResponseDto(shelterCron, lastFetch.get("heat"), lastFetch.get("cold"),
+                sourceRecordRepository.findLastFetchedAt("SAFETYDATA", "DSSP-IF-10942"), sourceRecordRepository.findLastFetchedAt("SAFETYDATA", "DSSP-IF-10804"));
     }
 
     private FetchSourceResponseDto fetchPublic(FetchSourceRequestDto request, boolean automatic) {

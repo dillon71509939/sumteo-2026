@@ -217,6 +217,11 @@ public class SumteoCheck {
         Res byDay = call("GET", "/shelters/" + shelterId, g1Token, null);
         check(byDay.body().contains("\"extendedClosesAt\":\"21:00:00\"") && byDay.body().contains("\"extendedClosesAt\":\"18:00:00\""), "연장 시각이 평일 21시 · 주말 18시로 따로 저장됨");
         check(byDay.body().split("\"extendedClosesAt\":\"18:00:00\"", -1).length - 1 == 3, "주말·공휴일 = 토 · 일 · 공휴일 3줄");
+        // 실제 수집 원문의 꼴: 요일 말과 시각 사이에 다른 말이 끼어 있고, 24시까지라고 적혀 있다
+        expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보·열대야주의 발효 시, 평일에는 야간(18시~24시) 연장운영, 주말·공휴일에 개방(10시~22시) 운영\"}"), 200, "\"origin\":\"RULE\"", "'평일에는 야간(18시~24시)' 꼴도 규칙으로 읽음");
+        Res gap = call("GET", "/shelters/" + shelterId, g1Token, null);
+        check(gap.body().contains("\"extendedClosesAt\":\"23:59:00\"") && gap.body().contains("\"extendedClosesAt\":\"22:00:00\""), "24시 = 23:59 로, 평일과 주말·공휴일을 따로 저장");
+        expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"평시, 한파 특보 발효 시 평일 기준 10:00 ~ 18:00 운영\"}"), 200, "\"extendedClosesAt\":\"18:00:00\"", "'평일 기준 10:00 ~ 18:00' 꼴도 규칙으로 읽음");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", adminToken, "{\"remark\":\"폭염특보시 22시 30분까지 연장\"}"), 200, "\"extendedClosesAt\":\"22:30:00\"", "요일을 말하지 않은 비고 → 모든 요일에 같은 시각");
         expect(call("POST", "/shelters/" + shelterId + "/schedule/parse", g1Token, "{\"remark\":\"x\"}"), 403, "PERMISSION_DENIED", "보호자가 비고 해석 → 403");
         // 비고 전체 다시 읽기: 위에서 22시 30분으로 바꿔 둔 쉼터가 원문 비고(20시)대로 돌아온다. LLM 은 부르지 않는다

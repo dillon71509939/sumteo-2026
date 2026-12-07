@@ -59,6 +59,11 @@ public class LlmService {
     public record Learned(Map<DayCode, LocalTime> closesByDay, Long llmExecutionId) {
     }
 
+    /** LLM 이 준 "HH:MM" → 시각. "24:00" 은 하루의 끝(23:59)으로 읽는다 (규칙 쪽과 같은 약속). 모양이 다르면 예외 */
+    public static LocalTime timeOf(String hhmm) {
+        return "24:00".equals(hhmm) ? LocalTime.of(23, 59) : LocalTime.parse(hhmm);
+    }
+
     /** 같은 문장인지 견줄 때 쓰는 열쇠: 띄어쓰기만 없앤다. 숫자·글자는 그대로 둔다 (숫자가 곧 우리가 읽으려는 답이므로) */
     public static String remarkKey(String remark) {
         return remark == null ? "" : remark.replaceAll("\\s+", "");
@@ -191,7 +196,7 @@ public class LlmService {
                         }
                     }
                     for (String time : times) {
-                        int hour = LocalTime.parse(time).getHour();
+                        int hour = "24:00".equals(time) ? 24 : timeOf(time).getHour();   // "24시까지"라고 적힌 비고가 실제로 있다
                         int hour12 = hour > 12 ? hour - 12 : hour;
                         if (!hasNumber(masked, hour) && !hasNumber(masked, hour12)) {
                             factOk = false;

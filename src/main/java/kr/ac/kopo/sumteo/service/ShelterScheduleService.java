@@ -59,10 +59,13 @@ public class ShelterScheduleService {
     public record Extension(ConditionCode condition, LocalTime closes, Origin origin, Long llmExecutionId, Map<DayCode, LocalTime> closesByDay) {
     }
 
-    /** 요일을 나눠 적은 꼴: "(평일) 09~21", "주말·공휴일 10:00~18:00", "토요일 9시~13시" */
+    /**
+     * 요일을 나눠 적은 꼴: "(평일) 09~21", "주말·공휴일 10:00~18:00", "토요일 9시~13시".
+     * 요일 말과 시각 사이에 짧은 말이 끼어도 읽는다: "평일에는 야간(18시~23시)", "평일 기준 10:00 ~ 18:00" (실제 수집 원문에서 나온 꼴)
+     */
     private static final String DAY_WORD = "평일|주중|주말|토요일|일요일|공휴일|휴일";
     private static final Pattern BY_DAY = Pattern.compile(
-            "((?:" + DAY_WORD + ")(?:\\s*[,·/및]\\s*(?:" + DAY_WORD + "))*)\\s*\\)?\\s*[:：]?\\s*"
+            "((?:" + DAY_WORD + ")(?:\\s*[,·/및]\\s*(?:" + DAY_WORD + "))*)[^\\d\\n]{0,12}?"
                     + "(\\d{1,2})(?:\\s*[:시]\\s*(\\d{1,2})?\\s*분?)?\\s*[~\\-∼～]\\s*(\\d{1,2})(?:\\s*[:시]\\s*(\\d{1,2})?\\s*분?)?");
     private static final Pattern DAY_MENTION = Pattern.compile(DAY_WORD);
 
@@ -331,11 +334,11 @@ public class ShelterScheduleService {
             JsonNode perDay = json.path("extended_by_day");
             for (DayCode day : DayCode.values()) {
                 if (perDay.hasNonNull(day.name())) {
-                    llmByDay.put(day, LocalTime.parse(perDay.get(day.name()).asText()));
+                    llmByDay.put(day, LlmService.timeOf(perDay.get(day.name()).asText()));
                 }
             }
             if (llmByDay.isEmpty() && json.hasNonNull("extended_closes_at")) {
-                llmByDay.putAll(sameFor(appliesTo, LocalTime.parse(json.get("extended_closes_at").asText())));
+                llmByDay.putAll(sameFor(appliesTo, LlmService.timeOf(json.get("extended_closes_at").asText())));
             }
             if (llmByDay.isEmpty()) {
                 llmService.markFallback(exec.id());           // 형식은 맞지만 연장 시각이 없음

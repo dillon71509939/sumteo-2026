@@ -258,7 +258,8 @@ public class ShelterScheduleService {
     private static final Pattern CLOSED = Pattern.compile(CLOSED_WORD);
     /** 요일에 붙은 "쉰다": "월요일 휴관", "월요일은 한파쉼터 미운영", "토·일요일 및 공휴일 휴무", "주말 휴관" */
     private static final Pattern CLOSED_DAY = Pattern.compile(
-            "((?:(?:[월화수목금토일](?:요일)?|주말|공휴일)[,·/및과와]?)*(?:[월화수목금토일]요일|주말|공휴일))(?:(?!운영)[^.,;\\n\\d]){0,10}?(" + CLOSED_WORD + ")");
+            "((?:(?:[월화수목금토일](?:요일)?|주말|공휴일)[,·/및과와]?)*(?:[월화수목금토일]요일|주말|공휴일))(?:(?!운영)[^.,;\\n\\d]){0,10}?(" + CLOSED_WORD + ")"
+                    + "(?:(?:(?!운영)[^.,;\\n\\d]){0,6}?(?:" + CLOSED_WORD + "))*");   // "월요일 휴관으로 미운영" — 바로 이어지는 말은 같은 요일 이야기다
     private static final Pattern DAY_TOKEN = Pattern.compile("공휴일|주말|[월화수목금토일]");
 
     /**
@@ -276,8 +277,11 @@ public class ShelterScheduleService {
         Matcher byDay = CLOSED_DAY.matcher(text);
         int attachedStrong = 0;   // 요일에 붙은 "휴관·미운영…" ("휴무"는 따로 센다)
         while (byDay.find()) {
-            if (!byDay.group(2).equals("휴무")) {
-                attachedStrong++;
+            Matcher inside = CLOSED.matcher(byDay.group());   // 이 요일 구절 안의 "쉰다"는 말들 (휴관으로 미운영 = 2개)
+            while (inside.find()) {
+                if (!inside.group().equals("휴무")) {
+                    attachedStrong++;
+                }
             }
             Matcher token = DAY_TOKEN.matcher(byDay.group(1).replace("요일", ""));
             while (token.find()) {

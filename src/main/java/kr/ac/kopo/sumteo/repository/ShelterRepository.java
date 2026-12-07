@@ -50,6 +50,16 @@ public interface ShelterRepository extends JpaRepository<Shelter, Long> {
     List<Shelter> findAllShelter(@Param("regionId") Long regionId, @Param("shelterType") ShelterType shelterType,
                                  @Param("keyword") String keyword, @Param("sort") String sort, Pageable pageable);
 
+    /** 위 목록과 같은 조건에 맞는 쉼터 수 (쪽 넘김의 "전체 몇 곳") */
+    @Query("""
+            SELECT COUNT(s)
+            FROM Shelter s
+            WHERE (:regionId IS NULL OR s.region.regionId = :regionId)
+              AND (:shelterType IS NULL OR s.shelterType = :shelterType)
+              AND (:keyword IS NULL OR s.shelterName LIKE CONCAT('%', :keyword, '%') OR s.address LIKE CONCAT('%', :keyword, '%'))
+            """)
+    long countShelter(@Param("regionId") Long regionId, @Param("shelterType") ShelterType shelterType, @Param("keyword") String keyword);
+
     /** 관리자 지도: 쓰고 있는 쉼터 전부 (종류가 null 이면 무더위·한파 모두) */
     @Query("""
             SELECT s

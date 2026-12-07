@@ -391,6 +391,9 @@ public class SumteoCheck {
         expect(call("GET", "/notifications", adminToken, null), 200, "\"recipientName\"", "발송 목록에 받는 사람 설명(이름 · 가린 번호 · 가족)");
         expect(call("GET", "/admin/users?q=1111", adminToken, null), 200, "010-****-2222", "사용자 검색: 전화번호 숫자로 찾고, 목록에는 가린 번호");
         expect(call("GET", "/sources/records?status=OK&limit=3", adminToken, null), 200, "\"counts\":[", "원문 기록과 상태별 건수");
+        expect(call("GET", "/sources/records?limit=1&page=2", adminToken, null), 200, "\"page\":2", "원문 기록 쪽 넘김 (page · size · total)");
+        expect(call("GET", "/shelters/count", adminToken, null), 200, "\"total\":", "쉼터 수 (쪽 넘김용)");
+        expect(call("GET", "/shelters?page=1", adminToken, null), 200, "\"shelterId\"", "쉼터 목록 한 쪽 (page)");
         expect(call("GET", "/guidance-cases", adminToken, null), 200, "\"caseId\":", "관리자는 전체 안내 목록");
         expect(call("GET", "/notifications?status=SENT", adminToken, null), 200, "\"statusCode\":\"SENT\"", "발송 목록을 상태로 거름");
     }

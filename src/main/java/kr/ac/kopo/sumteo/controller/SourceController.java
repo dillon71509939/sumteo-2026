@@ -53,13 +53,14 @@ public class SourceController {
         return ResponseUtil.SUCCESS(sourceImportService.findFetchStatus());
     }
 
-    @Operation(summary = "원문 기록 조회 (ADMIN)", description = "status(OK·REVIEW·REJECTED) · batchId 로 거릅니다. limit 기본 100, 최대 500")
-    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { records: [ … ], counts: [ { validationStatus, cnt } ] }")})
+    @Operation(summary = "원문 기록 조회 (ADMIN)", description = "status(OK·REVIEW·REJECTED) · batchId 로 거릅니다. 최근 것부터 한 쪽에 limit 건(기본 100, 최대 500), page 는 1부터")
+    @ApiResponses({@ApiResponse(responseCode = "200", description = "data: { records: [ … ], counts: [ { validationStatus, cnt } ], page, size, total }")})
     @GetMapping("/records")
     public ResponseEntity<?> findAllSourceRecord(@RequestParam(required = false) ValidationStatus status,
                                                  @RequestParam(required = false) String batchId,
-                                                 @RequestParam(required = false) Integer limit) {
-        return ResponseUtil.SUCCESS(sourceRecordService.findSourceRecords(status, batchId, limit));
+                                                 @RequestParam(required = false) Integer limit,
+                                                 @RequestParam(required = false) Integer page) {
+        return ResponseUtil.SUCCESS(sourceRecordService.findSourceRecords(status, batchId, limit, page));
     }
 
     @Operation(summary = "열 이름 연결 (ADMIN · LLM①)", description = "mappedField 를 주면 직접 정하고, 없으면 LLM① 에 묻습니다.")

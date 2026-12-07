@@ -26,6 +26,7 @@ import kr.ac.kopo.sumteo.util.HashUtil;
 import kr.ac.kopo.sumteo.util.ParseUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -396,12 +397,12 @@ public class SourceRecordService {
     // API 21 · 22
     // =====================================================================================
     /** 21. 원문 기록·검사 상태 조회 */
-    public FindSourceRecordsResponseDto findSourceRecords(ValidationStatus status, String batchId, Integer limit) {
+    public FindSourceRecordsResponseDto findSourceRecords(ValidationStatus status, String batchId, Integer limit, Integer page) {
         int size = limit == null ? 100 : Math.min(Math.max(limit, 1), 500);
-        List<FindAllSourceRecordResponseDto> records = sourceRecordRepository.findAllSourceRecord(status, batchId, PageRequest.of(0, size)).stream()
-                .map(FindAllSourceRecordResponseDto::new)
-                .toList();
-        return new FindSourceRecordsResponseDto(records, sourceRecordRepository.countByValidationStatus());
+        int pageNo = page == null ? 1 : Math.max(page, 1);   // 쪽 번호는 1부터 (PageRequest 는 0부터)
+        Page<SourceRecord> found = sourceRecordRepository.findAllSourceRecord(status, batchId, PageRequest.of(pageNo - 1, size));
+        List<FindAllSourceRecordResponseDto> records = found.stream().map(FindAllSourceRecordResponseDto::new).toList();
+        return new FindSourceRecordsResponseDto(records, sourceRecordRepository.countByValidationStatus(), pageNo, size, found.getTotalElements());
     }
 
     /** 22. 열 이름 연결을 정한다: mappedField 를 주면 관리자가 직접, 없으면 LLM① 에 묻는다 */

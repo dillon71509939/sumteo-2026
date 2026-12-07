@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터 · 관리자</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/common.css?v=1207b">
+<link rel="stylesheet" href="/common.css?v=1207c">
 </head>
 <body class="admin-ui">
 <header class="topbar"><div class="inner">
@@ -26,8 +26,8 @@
 <dialog id="dialog"><div class="body stack" id="dialogBody"></div></dialog>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207b"></script>
-<script src="/common.js?v=1207b"></script>
+<script src="/config.js?v=1207c"></script>
+<script src="/common.js?v=1207c"></script>
 <script>
 /* 관리자 콘솔 (F13). 탭 하나 = 함수 하나.
  *   대시보드    showDashboard()   GET /admin/dashboard            원문 정상/격리, 발송 성공률, 열람률, 2차 알림 건수
@@ -277,23 +277,20 @@ async function showData(initialStatus = '') {
   const statusSel = el('select', {}, [['', '전체'], ['REJECTED', '격리'], ['REVIEW', '확인필요'], ['OK', '정상']].map(([v, t]) => el('option', { value: v }, t)));
   statusSel.value = initialStatus;
   statusSel.addEventListener('change', () => loadRecords());
-  // 원문은 수천 건이라 한 번에 다 그리지 않는다. 최근 것부터 100 · 300 · 500건 (API 21 의 limit 최대가 500)
-  const sizeSel = el('select', {}, [100, 300, 500].map(n => el('option', { value: n }, '최근 ' + n + '건')));
-  sizeSel.addEventListener('change', () => loadRecords());
+  // 원문은 수천 건이라 한 번에 다 그리지 않는다. 최근 것부터 한 쪽에 100건씩 넘겨 본다
   const recordCount = el('p', { class: 'small muted' });
-  async function loadRecords(batchId) {
-    const q = new URLSearchParams();
+  const recordPager = el('div', {});
+  let shownBatch = null;   // 방금 받은 묶음만 보고 있으면 그 번호 (상태를 바꾸면 전체로 돌아간다)
+  async function loadRecords(batchId, page = 1) {
+    shownBatch = batchId || null;
+    const q = new URLSearchParams({ page, limit: 100 });
     if (statusSel.value) q.set('status', statusSel.value);
     if (batchId) q.set('batchId', batchId);
-    q.set('limit', sizeSel.value);
     const d = await api('GET', '/sources/records?' + q);
     const cnt = Object.fromEntries(d.counts.map(c => [c.validationStatus, c.cnt]));
-    const all = (cnt.OK || 0) + (cnt.REVIEW || 0) + (cnt.REJECTED || 0);
-    const matching = batchId ? null : statusSel.value ? (cnt[statusSel.value] || 0) : all;   // 지금 조건에 맞는 전체 건수 (묶음 조회일 때는 모름)
-    recordCount.textContent = `저장된 원문 전체 ${all}건 = 정상 ${cnt.OK || 0} · 확인필요 ${cnt.REVIEW || 0} · 격리 ${cnt.REJECTED || 0}. `
-      + (matching == null ? `이번에 받은 묶음에서 ${d.records.length}건을 보여 줍니다.`
-        : matching > d.records.length ? `이 조건에 맞는 ${matching}건 가운데 최근 ${d.records.length}건만 보여 줍니다. 더 보려면 "보기"를 늘리세요.`
-        : `이 조건에 맞는 ${matching}건을 모두 보여 줍니다.`);
+    recordCount.textContent = `저장된 원문 전체 ${(cnt.OK || 0) + (cnt.REVIEW || 0) + (cnt.REJECTED || 0)}건 = 정상 ${cnt.OK || 0} · 확인필요 ${cnt.REVIEW || 0} · 격리 ${cnt.REJECTED || 0}. `
+      + (batchId ? '지금은 방금 받은 묶음만 보고 있습니다.' : '최근에 받은 것부터 보여 줍니다.');
+    recordPager.replaceChildren(pager(d.page, d.size, d.total, '건', p => loadRecords(shownBatch, p)));
     clear(records).append(table(['#', '원천', '시설번호', '상태', '사유', '원문 (앞부분)'],
       d.records.map(r => [r.sourceRecordId, r.sourceName + ' / ' + r.datasetCode, r.sourceKey, validationBadge(r.validationStatus),
         r.rejectReasonCode ? r.rejectReasonCode + ' ' + label('rejectCode', r.rejectReasonCode)
@@ -335,8 +332,7 @@ async function showData(initialStatus = '') {
     autoPanel.replaceChildren(el('h2', {}, '쉼터 자동 수집'), el('p', {}, when + '. 바로 받으려면 아래 "받기" 버튼을 누르세요.'),
       el('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, last('무더위쉼터 마지막 수집', f.heat, f.heatStoredAt), last('한파쉼터 마지막 수집', f.cold, f.coldStoredAt)));
   };
-  const recordPanel = section('원문 기록', el('div', { class: 'stack' }, el('div', { class: 'row' }, el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel),
-      el('label', { class: 'field', style: 'max-width:200px' }, '보기', sizeSel)), recordCount, records));
+  const recordPanel = section('원문 기록', el('div', { class: 'stack' }, el('label', { class: 'field', style: 'max-width:200px' }, '상태', statusSel), recordCount, records, recordPager));
   view.append(el('h1', {}, '데이터 수집'), ...(initialStatus ? [recordPanel, autoPanel, uploadPanel] : [autoPanel, uploadPanel, recordPanel]));
   loadFetchStatus().catch(() => autoPanel.replaceChildren(el('h2', {}, '쉼터 자동 수집'), el('p', { class: 'muted' }, '수집 현황을 불러오지 못했습니다.')));
   await loadRecords();
@@ -359,6 +355,20 @@ function unmappedForm(headers, sourceName, datasetCode) {
 }
 
 // ================================================================ 쉼터 (API 23~25)
+/**
+ * 쪽 넘김 한 줄: "‹ 이전   3 / 26쪽 · 전체 2506건 (201~300번째)   다음 ›"
+ * @param go 옮겨 갈 쪽 번호(1부터)를 받아 목록을 다시 그리는 함수
+ */
+function pager(page, size, total, unit, go) {
+  const last = Math.max(1, Math.ceil(total / size));
+  const from = total ? (page - 1) * size + 1 : 0, to = Math.min(page * size, total);
+  const button = (text, target, off) => el('button', { type: 'button', class: 'btn small ghost', disabled: off, onclick: () => go(target) }, text);
+  return el('div', { class: 'row', role: 'navigation', 'aria-label': '쪽 넘김' },
+    button('« 처음', 1, page <= 1), button('‹ 이전', page - 1, page <= 1),
+    el('span', { class: 'small' }, el('b', {}, page + ' / ' + last + '쪽'), ` · 전체 ${total}${unit}` + (total ? ` (${from}~${to}번째)` : '')),
+    button('다음 ›', page + 1, page >= last), button('끝 »', last, page >= last));
+}
+
 async function showShelters() {
   const type = el('select', {}, [['', '전체'], ['HEAT', '무더위쉼터'], ['COLD', '한파쉼터']].map(([v, t]) => el('option', { value: v }, t)));
   const region = el('select', {}, el('option', { value: '' }, '전체'),
@@ -370,25 +380,29 @@ async function showShelters() {
   const mapBox = el('div', { class: 'stack' });
   let mode = 'list';
   const tabs = [['list', '목록'], ['map', '지도']].map(([m, t]) => el('button', { type: 'button', class: 'btn small', 'data-mode': m, onclick: () => { mode = m; load(); } }, t));
-  const load = async () => {
+  const load = async (page = 1) => {
     tabs.forEach(b => b.classList.toggle('ghost', b.dataset.mode !== mode));
     listCard.classList.toggle('hidden', mode !== 'list');
     mapBox.classList.toggle('hidden', mode !== 'map');
     [region, sort, q].forEach(c => c.closest('label').classList.toggle('hidden', mode !== 'list'));
     if (mode === 'map') return drawShelterCoverage(mapBox, type.value);
-    const p = new URLSearchParams({ sort: sort.value });
+    const p = new URLSearchParams();
     if (type.value) p.set('type', type.value);
     if (region.value) p.set('regionId', region.value);
     if (q.value.trim()) p.set('q', q.value.trim());
+    const count = await api('GET', '/shelters/count?' + p);   // 조건에 맞는 전체 수 → 쪽 넘김
+    p.set('sort', sort.value);
+    p.set('page', page);
     const rows = await api('GET', '/shelters?' + p);
     clear(list).append(
-      el('p', { class: 'small muted' }, rows.length >= 300 ? '조건에 맞는 쉼터 중 앞의 300곳만 보여 줍니다. 지역이나 검색어로 좁혀 보세요.' : '쉼터 ' + rows.length + '곳'),
+      pager(page, count.size, count.total, '곳', load),
       table(['#', '쉼터', '지역', '종류', '이용', '운영시간', '수용', '주소'],
       rows.map(s => ({ onclick: () => showShelterDialog(s.shelterId), cells: [s.shelterId, s.shelterName, s.regionName, label('shelterType', s.shelterType),
         badge(label('eligibility', s.eligibilityCode), s.eligibilityCode === 'OPEN' ? 'good' : s.eligibilityCode === 'MEMBER_ONLY' ? 'bad' : 'warn'),
-        badge(label('hoursStatus', s.hoursStatus), s.hoursStatus === 'UNKNOWN' ? 'warn' : 'good'), s.capacity ?? '-', s.address || '-'] })), '쉼터가 없습니다.'));
+        badge(label('hoursStatus', s.hoursStatus), s.hoursStatus === 'UNKNOWN' ? 'warn' : 'good'), s.capacity ?? '-', s.address || '-'] })), '쉼터가 없습니다.'),
+      count.total > count.size ? pager(page, count.size, count.total, '곳', load) : '');
   };
-  [type, region, sort].forEach(c => c.addEventListener('change', load));
+  [type, region, sort].forEach(c => c.addEventListener('change', () => load()));   // 조건이 바뀌면 1쪽부터
   q.addEventListener('keydown', ev => { if (ev.key === 'Enter') load(); });
   const listCard = el('section', { class: 'card' }, list);
   view.append(el('h1', {}, '쉼터'),

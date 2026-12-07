@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kr.ac.kopo.sumteo.constant.ShelterType;
 import kr.ac.kopo.sumteo.domain.Shelter;
+import kr.ac.kopo.sumteo.dto.shelter.CountShelterResponseDto;
 import kr.ac.kopo.sumteo.dto.shelter.FindAllShelterResponseDto;
 import kr.ac.kopo.sumteo.dto.shelter.FindOneShelterResponseDto;
 import kr.ac.kopo.sumteo.dto.shelter.ParseScheduleRequestDto;
@@ -30,6 +31,8 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class ShelterService {
 
+    private static final int PAGE_SIZE = 100;   // 목록 한 쪽
+
     private final ShelterRepository shelterRepository;
     private final ShelterScheduleRepository shelterScheduleRepository;
     private final ShelterScheduleService shelterScheduleService;
@@ -40,11 +43,19 @@ public class ShelterService {
     private int radiusM;
 
     /** 24. 쉼터 목록 (앞에서 300곳). 조건은 없으면 무시. sort: region · hours · capacity · 그 밖은 최근 등록순 */
-    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort) {
+    /** page 를 주면 한 쪽에 100곳씩 그 쪽을(1부터), 안 주면 전처럼 앞에서 300곳을 돌려준다 */
+    public List<FindAllShelterResponseDto> findAllShelter(Long regionId, ShelterType shelterType, String keyword, String sort, Integer page) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
-        return shelterRepository.findAllShelter(regionId, shelterType, q, sort == null ? "recent" : sort, PageRequest.of(0, 300)).stream()
+        PageRequest pageRequest = page == null ? PageRequest.of(0, 300) : PageRequest.of(Math.max(page, 1) - 1, PAGE_SIZE);
+        return shelterRepository.findAllShelter(regionId, shelterType, q, sort == null ? "recent" : sort, pageRequest).stream()
                 .map(FindAllShelterResponseDto::new)
                 .toList();
+    }
+
+    /** 목록과 같은 조건에 맞는 쉼터 수와 한 쪽의 크기 */
+    public CountShelterResponseDto countShelter(Long regionId, ShelterType shelterType, String keyword) {
+        String q = keyword == null || keyword.isBlank() ? null : keyword.trim();
+        return new CountShelterResponseDto(shelterRepository.countShelter(regionId, shelterType, q), PAGE_SIZE);
     }
 
     /** 관리자 지도: 쓰고 있는 쉼터의 위치 전부 + 추천 반경. 지도에서 안내가 닿지 않는 빈 곳을 찾는 데 쓴다 */

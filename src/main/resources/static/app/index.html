@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>숨터</title>
-<link rel="stylesheet" href="/common.css?v=1207h">
+<link rel="stylesheet" href="/common.css?v=1207i">
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body class="guardian-ui">
@@ -20,8 +20,8 @@
 <main class="wrap stack" id="view"></main>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/config.js?v=1207h"></script>
-<script src="/common.js?v=1207h"></script>
+<script src="/config.js?v=1207i"></script>
+<script src="/common.js?v=1207i"></script>
 <script>
 /* 보호자(자녀) 웹앱. 주소 뒤 #/… 에 따라 화면 하나를 그린다.
  *   #/              내 부모님 목록          #/add          부모님 등록
@@ -302,7 +302,7 @@ function coverageLine(elderId) {
         ' 여는 시간이 확인되지 않았거나 회원제인 곳뿐이에요.' + where);
       return el('p', {}, el('b', {}, name + ' '), badge('안내할 곳 없음', 'bad'), ' 특보가 나면 전화로 직접 챙겨 주세요.');
     };
-    box.replaceChildren(el('p', { class: 'small muted' }, `댁에서 걸어서 ${walkMinutes(c.radiusM)}분(${c.radiusM}m) 안 · 특보가 나면 여기서 골라 안내해요`),
+    box.replaceChildren(el('p', { class: 'small muted' }, `댁에서 직선 ${c.radiusM}m 안 · 특보가 나면 여기서 골라 안내해요`),
       line('무더위쉼터', c.heat), line('한파쉼터', c.cold));
   }).catch(() => {});
   return box;
@@ -471,7 +471,7 @@ async function showElder(elderId) {
   }) }, label('shelterType', type) + ' 찾아보기');
   view.append(el('section', { class: 'card stack' },
     el('h2', {}, '지금 가실 수 있는 쉼터'),
-    el('p', { class: 'muted small' }, '집에서 걸어서 10분(360m) 안, 지금 열려 있고, 누구나 들어갈 수 있는 곳을 가까운 순으로 3곳까지 고릅니다. 그런 곳이 없으면 가까운 경로당을 "회원이 아니면 이용이 어려울 수 있어요"와 함께 알려 드려요. 특보가 나면 이 결과가 부모님 문자에 들어가요.'),
+    el('p', { class: 'muted small' }, '집에서 직선으로 360m 안, 지금 열려 있고, 누구나 들어갈 수 있는 곳을 가까운 순으로 3곳까지 고릅니다. 실제로 걸어가는 길은 더 길 수 있어 곳마다 "걸어서 약 몇 분"을 함께 보여 드려요. 그런 곳이 없으면 여는 시간이 확인되지 않은 곳이나 가까운 경로당을 주의 문구와 함께 알려 드려요. 특보가 나면 이 결과가 부모님 문자에 들어가요.'),
     e.registeredLat === null ? el('p', { style: 'color:var(--warn)' }, '집 위치를 먼저 저장해 주세요.') : el('div', { class: 'row' }, preview('HEAT'), preview('COLD')),
     result));
 

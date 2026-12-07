@@ -53,7 +53,8 @@ import java.util.List;
  *   4) 오늘 시간표 없음·확인필요  → UNVERIFIED / HOURS_UNKNOWN
  *   5) 지금 닫혀 있음             → EXCLUDED   / CLOSED_AT_WINDOW
  *   6) 이용 조건 미상             → UNVERIFIED / ELIGIBILITY_UNKNOWN
- *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT
+ *   7) 통과 → SELECTED (가까운 순 1~3위), 4번째부터 EXCLUDED / OVER_LIMIT.
+ *      이미 고른 곳과 같은 장소(30m 안이거나 주소가 같음)는 EXCLUDED / SAME_PLACE — 같은 건물을 두 번 안내하지 않는다
  *   8) 7)이 한 곳도 없을 때만 조건부로 올린다 (가까운 순 1~3위). decision = SELECTED 이지만 reason_codes 가 남는다 = 조건부 안내.
  *      8-1) 4)에서 "운영시간 모름"이 된 곳 가운데 누구나 이용할 수 있는 곳 → reason_codes = HOURS_UNKNOWN.
  *           안내문과 화면은 "지금 열려 있는지는 확인되지 않았어요"를 함께 알린다.
@@ -193,14 +194,22 @@ public class RecommendationService {
         walkRouteService.remember(run.getRunId(), lat, lng);   // 걸어서 몇 분(실제 길)을 계산할 출발 좌표 — 메모리에만 잠깐
 
         List<Selected> selected = new ArrayList<>();
+        List<Shelter> pickedPlaces = new ArrayList<>();
         int rank = 0;
         for (Evaluation e : evaluations) {   // 가까운 순으로 돌면서 통과한 곳에 1·2·3위를 준다
             Integer rankNo = null;
             DecisionCode decision = e.decision();
             String reasons = e.reasons();
+            if (decision == DecisionCode.SELECTED && pickedPlaces.stream().anyMatch(p -> samePlace(p, e.shelter()))) {
+                // 공공데이터에 같은 건물이 이름만 달리해 두 번 올라오는 일이 있다 ("신한은행인천영업부금융센터" · "(신한은행)인천영업부금융센터지점").
+                // 같은 곳을 2위 · 3위로 또 안내하면 자리가 낭비되므로, 먼저 고른 쪽만 남긴다
+                decision = DecisionCode.EXCLUDED;
+                reasons = ReasonCode.SAME_PLACE.name();
+            }
             if (decision == DecisionCode.SELECTED) {
                 if (rank < MAX_SELECTED) {
                     rankNo = ++rank;
+                    pickedPlaces.add(e.shelter());
                     selected.add(new Selected(e.shelter().getShelterId(), e.shelter().getShelterName(), e.distanceM(), rankNo, e.closes(), reasons != null,
                             reasons != null && reasons.contains(ReasonCode.MEMBER_ONLY.name()),
                             e.shelter().getLatitude().doubleValue(), e.shelter().getLongitude().doubleValue(), null));
@@ -219,6 +228,20 @@ public class RecommendationService {
                     .build());
         }
         return new Result(run, selected);
+    }
+
+    /** 같은 장소인가: 서로 30m 안이거나, 괄호와 띄어쓰기를 뺀 주소가 같다 */
+    private static boolean samePlace(Shelter a, Shelter b) {
+        if (GeoUtil.distanceM(a.getLatitude().doubleValue(), a.getLongitude().doubleValue(),
+                b.getLatitude().doubleValue(), b.getLongitude().doubleValue()) <= 30) {
+            return true;
+        }
+        String x = plainAddress(a.getAddress()), y = plainAddress(b.getAddress());
+        return !x.isEmpty() && x.equals(y);
+    }
+
+    private static String plainAddress(String address) {
+        return address == null ? "" : address.replaceAll("\\([^)]*\\)", "").replaceAll("\\s+", "");
     }
 
     /** 쉼터 1곳 판정 — 클래스 설명의 1)~7) 순서 그대로 */

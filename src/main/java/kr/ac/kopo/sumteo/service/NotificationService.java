@@ -86,12 +86,36 @@ public class NotificationService {
     private boolean demoMode;
     @Value("${sumteo.demo.guardian-channel}")
     private ChannelCode demoGuardianChannel;
+    @Value("${sumteo.demo.elder-channel}")
+    private ChannelCode demoElderChannel;
     @Value("${sumteo.sender.smtp.test-to}")
     private String demoEmailTo;
 
     /** 멱등키(규칙 7): 같은 안내 · 같은 특보 버전 · 같은 사람 · 같은 종류의 알림은 한 번만 만든다 */
     private static String idempotencyKey(GuidanceCase guidanceCase, Recipient recipient, NotificationType type) {
         return guidanceCase.getCaseId() + ":" + guidanceCase.getRiskRevision() + ":" + recipient.type() + ":" + recipient.receiverId() + ":" + type;
+    }
+
+    /**
+     * 부모님 문자의 채널. 실운영은 SMS. 시연 모드는 MOCK 이 기본이고, elder-channel 이 EMAIL 이면
+     * 문자와 똑같은 문장(링크 포함)을 시험 메일 주소로 보낸다 — 실제 문자 대신 받는 화면을 보여 주려는 것.
+     */
+    private ChannelCode elderChannel() {
+        if (!demoMode) {
+            return ChannelCode.SMS;
+        }
+        return demoElderChannel == ChannelCode.EMAIL ? ChannelCode.EMAIL : ChannelCode.MOCK;
+    }
+
+    /** 메일은 여러 통이 한 주소로 가므로 제목만 보고 누구에게 가는 어떤 알림인지 알 수 있게 한다 */
+    private static String mailTitle(NotificationDelivery delivery) {
+        String who = delivery.getRecipientType() == RecipientType.GUARDIAN ? "보호자 알림" : "부모님께 가는 문자";
+        String kind = switch (delivery.getNotificationType()) {
+            case FIRST -> "1차 안내";
+            case ESCALATION -> "2차 알림 (부모님이 아직 안 여심)";
+            case LIFTED -> "해제 안내";
+        };
+        return "[숨터] " + who + " · " + kind;
     }
 
     // ───────────── ① 누구에게 ─────────────
@@ -105,7 +129,7 @@ public class NotificationService {
         ElderProfile elder = guidanceCase.getElder();
         List<Recipient> all = new ArrayList<>();
         if (includeElder && Boolean.TRUE.equals(elder.getConsentSms())) {
-            all.add(new Recipient(RecipientType.ELDER, null, elder.getElderId(), demoMode ? ChannelCode.MOCK : ChannelCode.SMS));
+            all.add(new Recipient(RecipientType.ELDER, null, elder.getElderId(), elderChannel()));
         }
         for (CareLink link : careLinkRepository.findByElder_ElderIdAndStatusOrderByCareLinkId(elder.getElderId(), LinkStatus.ACTIVE)) {
             AppUser guardian = link.getGuardian();
@@ -176,7 +200,8 @@ public class NotificationService {
         notificationAttemptRepository.save(attempt);
         delivery.changeStatus(DeliveryStatus.SENDING);
 
-        String title = delivery.getRecipientType() == RecipientType.GUARDIAN ? "숨터 알림" : "숨터 안내";
+        String title = delivery.getChannelCode() == ChannelCode.EMAIL ? mailTitle(delivery)
+                : delivery.getRecipientType() == RecipientType.GUARDIAN ? "숨터 알림" : "숨터 안내";
         return new SendJob(notificationId, attempt.getAttemptId(), attemptNo, delivery.getChannelCode(),
                 address(delivery), title, delivery.getMessageSnapshot(), null);
     }
@@ -196,7 +221,7 @@ public class NotificationService {
     // ───────────── ④ 결과 기록 ─────────────
     /**
      * 규칙 3: "문자 접수 시각(sent_at)" = 부모님 1차 문자가 접수된 시각. 여기서부터 2차 알림까지의 시간(기본 30분)을 잰다.
-     * 실운영은 SMS 채널, 시연 모드는 MOCK 채널의 완료 시각을 같은 자리에 쓴다. 보호자 알림·재시도로는 바꾸지 않는다.
+     * 실운영은 SMS 채널, 시연 모드는 MOCK(또는 문자 대신 보내는 EMAIL) 채널의 완료 시각을 같은 자리에 쓴다. 보호자 알림·재시도로는 바꾸지 않는다.
      */
     @Transactional
     public RetryNotificationResponseDto finish(SendJob job, MessageSender.Outcome outcome) {
@@ -208,7 +233,7 @@ public class NotificationService {
         delivery.changeStatus(DeliveryStatus.valueOf(outcome.status().name()));   // SENT · FAILED · UNKNOWN 은 이름이 같다
 
         boolean elderFirst = delivery.getRecipientType() == RecipientType.ELDER && delivery.getNotificationType() == NotificationType.FIRST;
-        boolean countsAsSms = job.channel() == ChannelCode.SMS || (demoMode && job.channel() == ChannelCode.MOCK);
+        boolean countsAsSms = job.channel() == ChannelCode.SMS || (demoMode && (job.channel() == ChannelCode.MOCK || job.channel() == ChannelCode.EMAIL));
         if (outcome.status() == AttemptStatus.SENT && elderFirst && countsAsSms) {
             guidanceCaseRepository.findByIdForUpdate(delivery.getGuidanceCase().getCaseId())
                     .ifPresent(guidanceCase -> guidanceCase.markSent(now));   // CREATED 일 때만 SENT 로 바뀐다

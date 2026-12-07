@@ -61,10 +61,13 @@ sumteo:
 
   demo:
     # 시연 모드 (기획안 F10 / DDL 규칙 3·11)
-    #   true  : 부모님 1차 문자는 MOCK(서버 콘솔 출력), 보호자 채널은 guardian-channel
+    #   true  : 부모님 문자는 elder-channel(기본 MOCK = 서버 콘솔 출력), 보호자 채널은 guardian-channel
     #   false : 부모님 SMS(실 공급자 필요), 보호자 PUSH(FCM)
     mode: true
     guardian-channel: ${SUMTEO_DEMO_GUARDIAN_CHANNEL:MOCK}   # MOCK · EMAIL · PUSH
+    # 부모님 문자: MOCK · EMAIL. EMAIL 이면 문자와 같은 문장(링크 포함)을 시험 주소(SMTP_TEST_TO)로 보낸다.
+    # 따로 정하지 않으면 보호자 채널을 따라간다 (EMAIL 이 아니면 MOCK)
+    elder-channel: ${SUMTEO_DEMO_ELDER_CHANNEL:${SUMTEO_DEMO_GUARDIAN_CHANNEL:MOCK}}
     # 시연 모드에서만: 쉼터 "지금 열림" 판정 기준 시각(HH:mm). 밤에 시연하면 전부 닫힘으로 나오므로 낮 시각을 넣는다. 비우면 실제 시각
     recommend-time: "${SUMTEO_DEMO_RECOMMEND_TIME:}"
 
